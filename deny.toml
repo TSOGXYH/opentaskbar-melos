@@ -1,0 +1,59 @@
+# Dependency policy for OpenTaskbar (cargo-deny).
+# CI runs `cargo deny check` in .github/workflows/ci.yml.
+
+[advisories]
+version = 2
+yanked = "warn"
+ignore = []
+
+[licenses]
+version = 2
+confidence-threshold = 0.8
+# The workspace itself is MIT; these are the licenses of the crates we ship.
+allow = [
+  "0BSD",
+  "Apache-2.0",
+  "Apache-2.0 WITH LLVM-exception",
+  "BSD-2-Clause",
+  "BSD-3-Clause",
+  "BSL-1.0",
+  "CC0-1.0",
+  "ISC",
+  "MIT-0",
+  "NCSA",
+  "MIT",
+  "MPL-2.0",
+  "Unicode-3.0",
+  "Unlicense",
+  "Zlib",
+]
+exceptions = []
+
+[bans]
+# Multiple versions are common in the Windows/GPUI dependency tree; keep this
+# visible as a warning instead of blocking releases. The duplicates compiled
+# into the shipped Windows app are all upstream (see `cargo tree -d` for the
+# current owners and versions):
+#   getrandom    rand 0.8/0.9/0.10 consumers, uuid, zip, tempfile
+#   hashbrown    accesskit vs indexmap (serde_json preserve_order, gpui)
+#   miniz_oxide  exr/png vs flate2/backtrace
+#   spin         flume vs gpui
+#   syn          proc-macro crates that still require syn 2 and syn 3
+# The remaining duplicates are dev-only (proptest, tempfile, rusty-fork,
+# postage, criterion) or inactive optional versions (windows 0.57/0.61).
+# Aligning any of them needs an upstream release; never force a breaking
+# downgrade here.
+multiple-versions = "warn"
+wildcards = "deny"
+# Workspace path dependencies intentionally omit a version; they are not registry wildcards.
+allow-wildcard-paths = true
+highlight = "all"
+deny = []
+skip = []
+skip-tree = []
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = ["https://github.com/alztrk/plainui"]

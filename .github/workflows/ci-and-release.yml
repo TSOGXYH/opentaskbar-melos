@@ -1,0 +1,212 @@
+name: CI and Release
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: write
+
+env:
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+  CARGO_INCREMENTAL: "0"
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build-opentaskbar:
+    name: Build & Test OpenTaskbar (Windows x64)
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        shell: bash
+        run: |
+          rustup toolchain install 1.100 --profile minimal --component rustfmt,clippy
+          rustup default 1.100
+
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: . -> artifacts/cargo
+          shared-key: opentaskbar-melos-win-x64
+          cache-on-failure: true
+
+      - name: Format check
+        shell: bash
+        run: cargo fmt --all -- --check
+
+      - name: Repository locale and source gates
+        shell: bash
+        run: |
+          cargo xtask gate locale
+          cargo xtask gate source
+
+      - name: Clippy (warnings as errors)
+        shell: bash
+        run: cargo clippy --locked --workspace --all-targets -- -D warnings
+
+      - name: Run Rust workspace tests
+        shell: bash
+        run: cargo test --locked --workspace
+
+      - name: Build release binary
+        shell: bash
+        run: cargo build --locked --release --bin OpenTaskBar
+
+      - name: Upload OpenTaskbar executable
+        uses: actions/upload-artifact@v4
+        with:
+          name: opentaskbar-bin
+          path: artifacts/cargo/release/OpenTaskBar.exe
+          if-no-files-found: error
+          retention-days: 14
+
+  build-melos:
+    name: Build & Publish Melos (Windows x64)
+    runs-on: windows-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: melos
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 10 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Architecture check
+        shell: pwsh
+        run: |
+          pwsh -NoProfile -File .\tools\verify-architecture.ps1
+          if ($LASTEXITCODE -ne 0) { throw 'Architecture check failed.' }
+
+      - name: Restore dependencies
+        run: dotnet restore .\src\AFMediaBar.slnx -r win-x64
+
+      - name: Build solution
+        run: dotnet build .\src\AFMediaBar.slnx -c Release --no-restore -p:ContinuousIntegrationBuild=true -p:BuildInParallel=false
+
+      - name: Verify Focus assets
+        shell: pwsh
+        run: pwsh -NoProfile -File .\tests\verify-focus-assets.tests.ps1
+
+      - name: Run unit tests
+        run: dotnet test .\tests\AFMediaBar.Layout.Tests\AFMediaBar.Layout.Tests.csproj -c Release --no-build --no-restore
+
+      - name: Publish self-contained single-file payload
+        run: dotnet publish .\src\AFMediaBar\AFMediaBar.csproj -c Release -r win-x64 --self-contained true --no-restore -p:ContinuousIntegrationBuild=true -p:BuildInParallel=false -o .\artifacts\publish
+
+      - name: Verify native runtime payload
+        shell: pwsh
+        run: pwsh -NoProfile -File .\installer\verify-native-runtime.ps1 -PublishDir .\artifacts\publish
+
+      - name: Upload Melos publish directory
+        uses: actions/upload-artifact@v4
+        with:
+          name: melos-publish
+          path: melos/artifacts/publish
+          if-no-files-found: error
+          retention-days: 14
+
+  package-and-release:
+    name: Package Portable ZIP & Release
+    needs: [build-opentaskbar, build-melos]
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Download OpenTaskbar binary
+        uses: actions/download-artifact@v4
+        with:
+          name: opentaskbar-bin
+          path: staging/opentaskbar
+
+      - name: Download Melos publish payload
+        uses: actions/download-artifact@v4
+        with:
+          name: melos-publish
+          path: staging/melos
+
+      - name: Assemble portable bundle and checksums
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $root = 'dist/OpenTaskbar-Melos-win-x64'
+          $melosOut = Join-Path $root 'Melos'
+          New-Item -ItemType Directory -Force -Path $melosOut | Out-Null
+
+          Copy-Item -LiteralPath 'staging/opentaskbar/OpenTaskBar.exe' -Destination (Join-Path $root 'OpenTaskBar.exe')
+          Copy-Item -Path 'staging/melos/*' -Destination $melosOut -Recurse -Force
+
+          @(
+            '@echo off'
+            'start "" "%~dp0OpenTaskBar.exe" --settings'
+          ) | Set-Content -LiteralPath (Join-Path $root 'OpenTaskbar-Settings.cmd') -Encoding ascii
+
+          @(
+            '@echo off'
+            'start "" "%~dp0OpenTaskBar.exe" --restore-taskbar'
+          ) | Set-Content -LiteralPath (Join-Path $root 'Restore-Windows-Taskbar.cmd') -Encoding ascii
+
+          Copy-Item -LiteralPath 'LICENSE' -Destination (Join-Path $root 'LICENSE-OpenTaskbar-MIT.txt')
+          Copy-Item -LiteralPath 'melos/COPYING' -Destination (Join-Path $root 'COPYING-Melos-GPLv3.txt')
+          Copy-Item -LiteralPath 'melos/LICENSE' -Destination (Join-Path $root 'LICENSE-Melos-MIT.txt')
+          Copy-Item -LiteralPath 'README.md' -Destination (Join-Path $root '使用说明-README.md')
+
+          if (!(Test-Path -LiteralPath (Join-Path $root 'OpenTaskBar.exe'))) { throw 'Missing OpenTaskBar.exe' }
+          if (!(Test-Path -LiteralPath (Join-Path $melosOut 'AFMediaBar.exe'))) { throw 'Missing Melos/AFMediaBar.exe' }
+
+          $zipPath = 'dist/OpenTaskbar-Melos-win-x64-portable.zip'
+          Compress-Archive -Path "$root/*" -DestinationPath $zipPath -CompressionLevel Optimal
+          $hash = (Get-FileHash -LiteralPath $zipPath -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  OpenTaskbar-Melos-win-x64-portable.zip" | Set-Content -LiteralPath 'dist/SHA256SUMS.txt' -Encoding ascii
+          Get-Content -LiteralPath 'dist/SHA256SUMS.txt'
+
+      - name: Upload portable bundle artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: OpenTaskbar-Melos-win-x64-portable
+          path: |
+            dist/OpenTaskbar-Melos-win-x64-portable.zip
+            dist/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $tag = $env:GITHUB_REF_NAME
+          $exists = $false
+          gh release view $tag *> $null
+          if ($LASTEXITCODE -eq 0) { $exists = $true }
+          if ($exists) {
+            gh release upload $tag 'dist/OpenTaskbar-Melos-win-x64-portable.zip' 'dist/SHA256SUMS.txt' --clobber
+            gh release edit $tag --title "OpenTaskbar-Melos $tag" --notes-file 'RELEASE_NOTES.md'
+          } else {
+            gh release create $tag `
+              'dist/OpenTaskbar-Melos-win-x64-portable.zip' `
+              'dist/SHA256SUMS.txt' `
+              --verify-tag `
+              --title "OpenTaskbar-Melos $tag" `
+              --notes-file 'RELEASE_NOTES.md'
+          }

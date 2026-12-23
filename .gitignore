@@ -1,0 +1,30 @@
+*.user
+*.suo
+*.log
+# Unified build and package output root
+/artifacts/
+# Existing workspaces may still contain pre-consolidation outputs.
+/target/
+/release/
+
+# Other local and temporary data
+dist/
+release-ui-review/
+tmp/
+/.reports/
+.local/
+.notes/
+.research/
+**/*.rs.bk
+*.pdb
+
+# Maintainer-only documents (kept locally under .local/private/, never committed)
+.local/private/
+
+# Melos .NET and website build outputs
+/melos/artifacts/
+/melos/**/bin/
+/melos/**/obj/
+/melos/website/node_modules/
+/melos/website/dist/
+

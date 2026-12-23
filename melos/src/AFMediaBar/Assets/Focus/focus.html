@@ -1,0 +1,382 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+  <meta name="color-scheme" content="dark light">
+  <link rel="icon" href="data:,">
+  <title data-i18n="pageTitle">Melos 专注歌词</title>
+  <link rel="preload" as="image" href="scene-previews.webp">
+  <link rel="stylesheet" href="stage.css?v=20261223-verses">
+  <link rel="stylesheet" href="verse-art.css?v=20261223-verses">
+</head>
+<body data-polarity="dark" class="is-quiet">
+  <header class="window-chrome" id="window-chrome" hidden aria-label="窗口控制" data-i18n-aria-label="window">
+    <div class="window-chrome__drag" id="window-drag" aria-hidden="true"></div>
+    <div class="window-chrome__actions" id="window-chrome-actions" inert role="group" aria-label="窗口操作" data-i18n-aria-label="windowActions">
+      <button type="button" id="win-minimize" class="window-chrome__btn" title="最小化" data-i18n-title="minimize" aria-label="最小化" data-i18n-aria-label="minimize">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8h9"/></svg>
+      </button>
+      <button type="button" id="win-maximize" class="window-chrome__btn" title="最大化" data-i18n-title="maximize" aria-label="最大化" data-i18n-aria-label="maximize">
+        <svg viewBox="0 0 16 16" aria-hidden="true">
+          <rect class="win-icon-max" x="3.5" y="3.5" width="9" height="9" rx="1.5"/>
+          <g class="win-icon-restore">
+            <path d="M5.75 5.5V4.25a1 1 0 0 1 1-1h5a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1h-1.25"/>
+            <rect x="3.25" y="5.5" width="7.25" height="7.25" rx="1.2"/>
+          </g>
+        </svg>
+      </button>
+      <button type="button" id="win-close" class="window-chrome__btn window-chrome__btn--close" title="关闭窗口" data-i18n-title="closeWindow" aria-label="关闭窗口" data-i18n-aria-label="closeWindow">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4.25 4.25 7.5 7.5m0-7.5-7.5 7.5"/></svg>
+      </button>
+    </div>
+  </header>
+  <main class="stage-viewport" id="stage-viewport" tabindex="-1" aria-label="歌词舞台" data-i18n-aria-label="stage" aria-description="全屏时移动鼠标、点一下画面或按 Tab 可显示播放控件。" data-i18n-aria-description="controlsHint">
+    <div class="stage-bg-wrap" aria-hidden="true">
+      <canvas id="bg-canvas"></canvas>
+    </div>
+    <div class="lyric-page">
+      <canvas id="lyric-canvas" aria-hidden="true"></canvas>
+      <div id="focus-now" hidden><strong></strong><span></span></div>
+      <div id="verse-stack" role="group" aria-label="多句歌词" data-i18n-aria-label="verses" hidden></div>
+      <div class="focus-bilingual" id="focus-bilingual" aria-hidden="true" hidden>
+        <span class="focus-bilingual__text" id="focus-bilingual-text"></span>
+      </div>
+      <div id="rest-dots" aria-hidden="true" hidden><i></i><i></i><i></i></div>
+      <div class="focus-empty" id="focus-empty" aria-hidden="true" hidden>
+        <div class="listening-art"><img id="focus-art" alt="" hidden>
+          <div class="listening-grooves"><i></i></div>
+        </div>
+        <strong id="focus-title"></strong>
+        <span id="focus-detail"></span>
+      </div>
+      <p class="sr-only" id="lyric" aria-live="polite" aria-atomic="true"></p>
+    </div>
+  </main>
+
+  <dialog id="photo" aria-labelledby="photo-title" aria-describedby="photo-help">
+    <canvas aria-hidden="true"></canvas>
+    <div class="photo-composition">
+      <div class="photo-words" aria-live="polite">
+        <div id="photo-line" dir="auto"></div>
+        <div id="photo-translation" dir="auto"></div>
+      </div>
+      <div class="photo-credit">
+        <div><strong id="photo-title" dir="auto"></strong><span id="photo-artist" dir="auto"></span></div>
+      </div>
+    </div>
+    <span id="photo-help" class="sr-only" data-i18n="photoKey">定格拍照 (P) · 左右键换句，轻点返回，音乐继续</span>
+  </dialog>
+
+  <section id="stage-gallery" class="stage-popover" popover="auto" aria-label="选择背景" data-i18n-aria-label="chooseScene">
+    <div class="gallery-banner">
+      <div class="gallery-banner__left">
+        <span class="swatch-chip" id="gallery-active-swatch" aria-hidden="true"></span>
+        <div>
+          <strong id="gallery-active-name">海光</strong>
+          <p id="gallery-active-note">日光穿过清蓝浅海，银白水纹映在海底</p>
+        </div>
+      </div>
+      <div class="gallery-banner__actions">
+        <button type="button" id="prev-stage" class="banner-step" title="上一个背景 ([)" data-i18n-title="previousSceneKey" aria-label="上一个背景" data-i18n-aria-label="previousScene">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>
+        </button>
+        <span class="gallery-banner__meta" id="gallery-active-meta">28 / 28</span>
+        <button type="button" id="next-stage" class="banner-step" title="下一个背景 (])" data-i18n-title="nextSceneKey" aria-label="下一个背景" data-i18n-aria-label="nextScene">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18l6-6-6-6"/></svg>
+        </button>
+      </div>
+    </div>
+    <div class="studio-row gallery-selection">
+      <span class="studio-row__label" id="scene-mode-label" data-i18n="sceneMode">背景选择</span>
+      <div class="seg-control" role="group" aria-labelledby="scene-mode-label">
+        <button type="button" data-scene-mode="fixed" aria-pressed="true" data-i18n="fixed">固定</button>
+        <button type="button" data-scene-mode="song" aria-pressed="false" title="根据歌名和歌词选景，每首歌选一次" data-i18n-title="songHint" data-i18n="song">随歌曲</button>
+        <button type="button" data-scene-mode="rotate" aria-pressed="false" title="每 16 秒切换到下一个背景" data-i18n-title="rotateHint" data-i18n="rotate">定时轮换</button>
+      </div>
+    </div>
+    <fieldset class="gallery-libraries">
+      <legend class="sr-only" data-i18n="series">背景系列</legend>
+      <label><input type="radio" id="gallery-tab-curated" name="gallery-library" aria-controls="gallery-curated" checked><span data-i18n="curated">副屏精选</span><small id="curated-count">7 款</small></label>
+      <label><input type="radio" id="gallery-tab-assistant" name="gallery-library" aria-controls="gallery-assistant"><span data-i18n="assistant">动态光影</span><small id="assistant-count">21 款</small></label>
+    </fieldset>
+    <div class="personal-scene">
+        <button type="button" id="album-light" aria-pressed="true" data-i18n-title="albumHint">
+          <span class="album-swatch" aria-hidden="true"></span>
+          <span data-i18n="albumLight">专辑配色</span>
+        </button>
+        <input type="file" id="picture-file" accept="image/jpeg,image/png,image/webp" hidden>
+        <button type="button" id="picture-use" aria-pressed="false" hidden>
+          <span data-i18n="personalScene">我的背景</span>
+        </button>
+        <button type="button" id="picture-pick" data-i18n-title="pictureHint">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><rect x="2" y="3" width="16" height="14" rx="3"/><circle cx="7" cy="8" r="1.5"/><path d="M3 15l4-3 3 2 4-5 4 4"/></svg>
+          <span data-i18n="picturePick">选本地图片</span>
+        </button>
+        <button type="button" id="picture-remove" data-i18n="pictureRemove" hidden>移除</button>
+    </div>
+    <div class="gallery-scroll">
+      <div class="gallery-grid" id="gallery-curated" role="group" aria-label="副屏精选" data-i18n-aria-label="curated"></div>
+      <div class="gallery-grid" id="gallery-assistant" role="group" aria-label="动态光影" data-i18n-aria-label="assistant"></div>
+    </div>
+  </section>
+
+  <section id="studio-popover" class="stage-popover stage-popover--studio" popover="auto" aria-label="选择歌词氛围" data-i18n-aria-label="chooseMood">
+    <div class="gallery-head">
+      <h2 data-i18n="mood">歌词氛围</h2>
+      <span class="type-sample" aria-hidden="true">月光轻落 <i>Moonlight</i></span>
+      <button type="button" id="advanced-toggle" class="mini-link" aria-expanded="false" aria-controls="studio-advanced">
+        <span data-i18n="tune">细调</span>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
+      </button>
+    </div>
+
+    <div class="mood-cards" role="group" aria-label="三种视觉氛围" data-i18n-aria-label="moodOptions">
+      <button type="button" class="mood-card" data-preset="vivid" aria-pressed="true">
+        <span class="mood-card__preview mood-card__preview--vivid" aria-hidden="true">
+          <span class="mini-sticker mini-sticker--leaf">🍃</span>
+          <span class="mini-sticker mini-sticker--spark">✨</span>
+          <span class="mini-lyric" data-i18n="breeze">晚风</span>
+          <span class="mini-curl"></span>
+        </span>
+        <span class="mood-card__name" data-i18n="vivid">灵动</span>
+        <span class="mood-card__hint" data-i18n="vividHint">逐字 · 字间彩蛋</span>
+      </button>
+
+      <button type="button" class="mood-card" data-preset="poetic" aria-pressed="false">
+        <span class="mood-card__preview mood-card__preview--poetic" aria-hidden="true">
+          <span class="mini-halo"></span>
+          <span class="mini-lyric" data-i18n="breeze">晚风</span>
+          <span class="mini-curl mini-curl--soft"></span>
+        </span>
+        <span class="mood-card__name" data-i18n="poetic">诗意</span>
+        <span class="mood-card__hint" data-i18n="poeticHint">逐字 · 光影呼应</span>
+      </button>
+
+      <button type="button" class="mood-card" data-preset="minimal" aria-pressed="false">
+        <span class="mood-card__preview mood-card__preview--minimal" aria-hidden="true">
+          <span class="mini-lyric mini-lyric--calm" data-i18n="breeze">晚风</span>
+        </span>
+        <span class="mood-card__name" data-i18n="calm">纯净</span>
+        <span class="mood-card__hint" data-i18n="calmHint">整句 · 柔焦背景</span>
+      </button>
+    </div>
+
+    <div class="studio-ink">
+      <div class="studio-ink__head">
+        <span data-i18n="ink">歌词笔触</span>
+        <span id="studio-ink-hint" aria-live="polite"></span>
+      </div>
+      <div class="ink-pills" id="ink-pills" role="group" aria-label="歌词笔触" data-i18n-aria-label="inkType"></div>
+    </div>
+
+    <div id="studio-advanced" class="studio-advanced" hidden>
+      <div class="studio-rows">
+        <div class="studio-row">
+          <span class="studio-row__label" data-i18n="face">歌词字体</span>
+          <div class="seg-control type-options" role="group" aria-label="歌词字体" data-i18n-aria-label="face">
+            <button type="button" data-face="auto" data-i18n="typeAuto" aria-pressed="true">随场景</button>
+            <button type="button" data-face="sans" data-i18n="typeSans" aria-pressed="false">黑体</button>
+            <button type="button" data-face="serif" data-i18n="typeSerif" aria-pressed="false">宋体</button>
+            <button type="button" data-face="kai" data-i18n="typeKai" aria-pressed="false">楷体</button>
+          </div>
+        </div>
+        <div class="studio-row">
+          <span class="studio-row__label" data-i18n="typeSize">歌词字号</span>
+          <div class="seg-control" role="group" aria-label="歌词字号" data-i18n-aria-label="typeSize">
+            <button type="button" data-type-size="small" data-i18n="typeSmall" aria-pressed="false">小</button>
+            <button type="button" data-type-size="normal" data-i18n="typeNormal" aria-pressed="true">标准</button>
+            <button type="button" data-type-size="large" data-i18n="typeLarge" aria-pressed="false">大</button>
+          </div>
+        </div>
+        <div class="studio-row">
+          <span class="studio-row__label" data-i18n="rhythm">歌词节奏</span>
+          <div class="seg-control" role="group" aria-label="歌词出现节奏" data-i18n-aria-label="animation">
+            <button type="button" data-mode="letters" aria-pressed="true" data-i18n="letters">逐字流动</button>
+            <button type="button" data-mode="line" aria-pressed="false" data-i18n="line">整句浮现</button>
+          </div>
+        </div>
+        <div class="studio-row">
+          <span class="studio-row__label" data-i18n="longBreak">长间奏</span>
+          <div class="seg-control" role="group" aria-label="长间奏" data-i18n-aria-label="longBreak">
+            <button type="button" data-rest-style="dots" aria-pressed="true" data-i18n="restDots">圆点</button>
+            <button type="button" data-rest-style="cover" aria-pressed="false" data-i18n="restCover">封面</button>
+          </div>
+        </div>
+        <div class="studio-row">
+          <span class="studio-row__label" data-i18n="depth">背景景深</span>
+          <div class="seg-control" role="group" aria-label="背景柔焦景深" data-i18n-aria-label="blur">
+            <button type="button" data-blur="smart" aria-pressed="true" data-i18n="smart">智能适配</button>
+            <button type="button" data-blur="soft" aria-pressed="false" data-i18n="soft">电影柔焦</button>
+            <button type="button" data-blur="crisp" aria-pressed="false" data-i18n="crisp">原生清晰</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="lyric-lab" class="stage-popover stage-popover--lab" popover="auto" aria-label="试一句歌词" data-i18n-aria-label="tryLine">
+    <div class="gallery-head lab-head">
+      <h2 data-i18n="tryLine">试一句歌词</h2>
+      <div class="seg-control lab-views" role="group" aria-label="浏览内容" data-i18n-aria-label="browse">
+        <button type="button" data-lab-view="samples" aria-pressed="true" aria-controls="lab-presets" data-i18n="samples">例句</button>
+        <button type="button" data-lab-view="emoji" aria-pressed="false" aria-controls="lab-presets" data-i18n="emoji">表情库</button>
+      </div>
+    </div>
+    <form id="lyric-lab-form" class="lab-form">
+      <label class="sr-only" for="custom-lyric-input" data-i18n="enter">输入一句歌词</label>
+      <input
+        id="custom-lyric-input"
+        type="text"
+        autocomplete="off"
+        spellcheck="false"
+        placeholder="写一句歌词，如「晚风拂过海面」" data-i18n-placeholder="example"
+      >
+      <button type="submit" class="lab-submit" data-i18n="playLine">播放这句</button>
+      <button type="button" id="lab-random" class="lab-random" title="随机播放一句示例歌词" data-i18n-title="shuffleHint" data-i18n="shuffle">随机一句</button>
+    </form>
+    <div class="lab-detected" id="lab-detected" aria-live="polite" aria-atomic="true"></div>
+    <div class="lab-mode" id="lab-mode" hidden>
+      <span></span><button type="button" class="mini-link" data-i18n="useEmoji">启用灵动表情</button>
+    </div>
+    <fieldset class="lab-collections" id="lab-collections">
+      <legend class="sr-only" data-i18n="emojiTheme">表情主题</legend>
+    </fieldset>
+    <div class="lab-presets" id="lab-presets" role="group" aria-label="精选字意彩蛋短句" data-i18n-aria-label="shortLines"></div>
+    <div class="lab-footer">
+      <span class="lab-hint" id="lab-status" data-i18n="previewHint">试播结束后会回到实时歌词</span>
+      <button type="button" id="lab-reset" class="lab-reset" hidden data-i18n="goLive">返回实时歌词</button>
+    </div>
+  </section>
+
+  <nav class="dock is-compact" id="dock" inert aria-label="副屏歌词控制" data-i18n-aria-label="dock">
+    <div class="dock__faces">
+      <div class="dock__face" id="dock-playback">
+        <div class="dock__group dock__transport" hidden role="group" aria-label="播放控制" data-i18n-aria-label="transport">
+          <button id="prev-track" type="button" class="is-icon" title="上一首" aria-label="上一首" disabled data-i18n-title="previousTrack" data-i18n-aria-label="previousTrack">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5v14"/><path d="M18 5.5 8 12l10 6.5z" fill="currentColor" stroke="none"/></svg>
+          </button>
+          <button id="pause-btn" class="is-icon" title="继续播放 (Space)" aria-label="继续播放" disabled data-i18n-title="resumeKey" data-i18n-aria-label="resume">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path class="playback-pause" d="M9 6v12M15 6v12"/><polygon class="playback-play" points="8 5 19 12 8 19 8 5" fill="currentColor" stroke="none"/></svg>
+          </button>
+          <button id="next-track" type="button" class="is-icon" title="下一首" aria-label="下一首" disabled data-i18n-title="nextTrack" data-i18n-aria-label="nextTrack">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 5v14"/><path d="M6 5.5 16 12 6 18.5z" fill="currentColor" stroke="none"/></svg>
+          </button>
+          <div class="phrase-thread" aria-hidden="true"><div class="phrase-thread__fill" id="phrase-fill"></div></div>
+        </div>
+          <button id="preview-exit" type="button" title="退出试播 (Esc)" hidden data-i18n-title="exitPreviewKey" data-i18n="exitPreview">退出试播</button>
+        <div class="track-strip" id="track-strip" hidden>
+          <input type="range" id="track-seek" aria-label="播放进度" min="0" max="1" step="0.1" value="0">
+          <div class="track-readout" aria-hidden="true">
+            <div class="track-credit"><img id="track-art" alt="" hidden>
+              <strong id="track-name"></strong><span id="track-artist"></span>
+            </div>
+            <span id="track-position"></span><span id="track-duration"></span>
+          </div>
+        </div>
+      </div>
+      <div class="dock__face" id="dock-tools" inert>
+        <div class="dock__group" role="group" id="dock-options" aria-label="彩蛋与氛围" data-i18n-aria-label="effects">
+          <button id="lab-trigger" popovertarget="lyric-lab" title="试一句歌词彩蛋 (L)" data-i18n-title="labKey" data-i18n="lab">试一句</button>
+          <button id="verse-toggle" data-i18n="verseToggle" data-i18n-title="verseKey" type="button" aria-pressed="false" aria-keyshortcuts="V" title="切换单句与多句歌词 (V)">多句</button>
+          <button id="bilingual-toggle" type="button" class="is-icon dock__bilingual" aria-pressed="false" title="切换双语译文显示 (T)" aria-label="双语歌词" data-i18n-title="bilingualKey" data-i18n-aria-label="bilingual">
+            <span class="dock__bilingual-glyph" id="bilingual-glyph" aria-hidden="true">译</span>
+          </button>
+          <button id="studio-trigger" class="is-icon" popovertarget="studio-popover" title="切换视觉氛围 (A)" aria-label="切换视觉氛围" data-i18n-title="styleKey" data-i18n-aria-label="style">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h7m4 0h5M4 17h3m4 0h9"/><circle cx="13" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg>
+          </button>
+          <button id="photo-trigger" type="button" class="is-icon" hidden aria-keyshortcuts="P" aria-haspopup="dialog" aria-controls="photo" data-i18n-title="photoKey" data-i18n-aria-label="photo">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6.5 9.5 4h5L16 6.5h3A2.5 2.5 0 0 1 21.5 9v8a2.5 2.5 0 0 1-2.5 2.5H5A2.5 2.5 0 0 1 2.5 17V9A2.5 2.5 0 0 1 5 6.5Z"/><circle cx="12" cy="12.7" r="4"/></svg>
+          </button>
+          <button id="switch-monitor" class="is-icon" title="切换主/副屏" aria-label="切换主/副屏" hidden data-i18n-title="monitor" data-i18n-aria-label="monitor">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M15 6.5V5a1.5 1.5 0 0 0-1.5-1.5h-9A1.5 1.5 0 0 0 3 5v6.5A1.5 1.5 0 0 0 4.5 13H7"/>
+              <rect x="9.5" y="9" width="11.5" height="8.5" rx="1.6"/>
+              <path d="M15.25 17.5v3m-3 0h6"/>
+            </svg>
+          </button>
+          <button id="full" class="is-icon" title="切换全屏 (F)" aria-label="全屏" data-i18n-title="fullscreenKey" data-i18n-aria-label="fullscreen">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path class="full-enter" d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/><path class="full-exit" d="M9 4v5H4m11-5v5h5M4 15h5v5m11-5h-5v5"/></svg>
+          </button>
+          <button id="close" class="is-icon" title="退出专注模式 (Esc)" aria-label="退出专注模式" data-i18n-title="exitKey" data-i18n-aria-label="exit">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
+          </button>
+        </div>
+      </div>
+    </div>
+    <button id="stage-trigger" type="button" aria-label="换背景" aria-keyshortcuts="G" class="dock__stage-trigger" popovertarget="stage-gallery" title="切换动态背景 (G / [ / ])" data-i18n-title="changeScene">
+      <svg class="dock__scene-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="9" r="1.4"/><path d="m4 17 4-4 3 3 5-6 5 6"/></svg>
+      <span data-i18n="backgroundButton">换背景</span>
+    </button>
+    <button type="button" class="is-icon" id="dock-more" aria-controls="dock-tools" aria-label="更多控制" title="更多控制" aria-expanded="false">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path class="more-dots" d="M5 12h.1M12 12h.1M19 12h.1"/><path class="more-less" d="M20 12H5m6-6-6 6 6 6"/></svg>
+    </button>
+  </nav>
+
+  <div id="stage-status" class="stage-status" role="status" aria-live="polite"></div>
+
+  <script>
+    // The renderers register their dependencies on window in this order.
+    (async () => {
+      const modules = [
+        'interface-text.js',
+        'atmosphere/preset.js',
+        'atmosphere/shader.js',
+        'stage-catalog.js',
+        'scene-colors.js',
+        'gradflow-engine.js',
+        'album-background.js',
+        'cover-fields.js',
+        'gold.js',
+        'gold-music.js',
+        'gold-morph.js',
+        'mist.js',
+        'sea-background.js',
+        'photon.js',
+        'emoji-catalog.js',
+        'gray-lyrics.js',
+        'ink-layers.js',
+        'air-stage.js',
+        'emoji-stickers.js',
+        'semantic-fx.js',
+        'kinetic-stage.js',
+        'media-timeline.js',
+        'multiline.js',
+        'song-scene.js',
+        'album-reveal.js',
+        'photo.js',
+        'viewer.js',
+      ];
+      let viewerReady = false;
+      window.addEventListener('focusviewerready', () => { viewerReady = true; }, { once: true });
+      // Classic scripts execute in insertion order while their downloads overlap.
+      await Promise.all(modules.map(name =>
+        new Promise((resolve, reject) => {
+          const script = document.createElement('script');
+          script.async = false;
+          script.src = name + '?v=20261223-verses';
+          script.onload = resolve;
+          script.onerror = () => reject(new Error('Could not load stage module: ' + name));
+          document.head.append(script);
+        })));
+      // A script's load event also fires when its code throws or returns before initialization finishes.
+      if (!viewerReady) throw new Error('Focus viewer did not finish initialization.');
+    })().catch((err) => {
+      console.error('Focus stage initialization failed:', err);
+      const host = window.chrome?.webview;
+      if (host) {
+        host.postMessage({ type: 'initializationFailed', reason: err.message });
+        return;
+      }
+      const retry = document.createElement('button');
+      retry.type = 'button';
+      window.focusText?.setLanguage(new URLSearchParams(location.search).get('lang'));
+      retry.textContent = window.focusText?.t('reload') || '重新载入';
+      retry.onclick = () => location.reload();
+      const status = document.querySelector('#stage-status');
+      status.textContent = window.focusText?.t('initError') || '歌词舞台未能初始化。';
+      status.append(retry);
+    });
+  </script>
+</body>
+</html>

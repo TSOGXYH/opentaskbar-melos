@@ -1,0 +1,100 @@
+// Named ITaskbarDockService to avoid clashing with Wpf.Ui's ITaskBarService.
+using static AFMediaBar.Classes.Interop.NativeMethods;
+
+namespace AFMediaBar.Classes.Services;
+
+/// <summary>
+/// 描述任务栏停靠的屏幕边缘方向（底部、顶部、左侧、右侧）。
+/// Describes which screen edge a taskbar is docked to (bottom, top, left, or right).
+/// </summary>
+public enum TaskbarEdge
+{
+    /// <summary>停靠在屏幕底部。/ Docked along the bottom screen edge.</summary>
+    Bottom = 0,
+
+    /// <summary>停靠在屏幕顶部。/ Docked along the top screen edge.</summary>
+    Top = 1,
+
+    /// <summary>停靠在屏幕左侧（竖向任务栏）。/ Docked along the left screen edge (vertical taskbar).</summary>
+    Left = 2,
+
+    /// <summary>停靠在屏幕右侧（竖向任务栏）。/ Docked along the right screen edge (vertical taskbar).</summary>
+    Right = 3
+}
+
+/// <summary>
+/// 在指定任务栏上方独立显示本地胶囊，限制可交互区域。
+/// Presents a local popup above the selected taskbar with a restricted input region.
+///
+/// 实现 Implementation:
+/// TaskbarDockService 实现此接口，移植自 FluentFlyout (GPL-3.0-or-later)。
+/// Implemented by TaskbarDockService, ported from FluentFlyout (GPL-3.0-or-later).
+///
+/// 使用场景 Usage:
+/// TaskbarWindow 在初始化和位置更新时调用此服务的方法。
+/// TaskbarWindow calls methods of this service during initialization and position updates.
+/// </summary>
+public interface ITaskbarDockService
+{
+    /// <summary>
+    /// 查找指定监视器上的任务栏窗口（Shell_TrayWnd / Shell_SecondaryTrayWnd）。
+    /// Finds the taskbar window (Shell_TrayWnd / Shell_SecondaryTrayWnd) on the monitor with the given device identifier.
+    ///
+    /// 算法 Algorithm:
+    /// 1. 单监视器：返回主任务栏 Single monitor: return main taskbar
+    /// 2. 双监视器：查找 Shell_SecondaryTrayWnd Dual monitor: find Shell_SecondaryTrayWnd
+    /// 3. 多监视器：枚举窗口查找匹配的副任务栏 Multi-monitor: enumerate windows for matching secondary
+    ///
+    /// ⚠️ 注意 Note:
+    /// Explorer 重启期间可能返回 IntPtr.Zero。
+    /// May return IntPtr.Zero while Explorer is (re)starting.
+    /// </summary>
+    /// <param name="selectedMonitorDeviceId">监视器设备标识；缺失时回退主屏。 Monitor device identifier; falls back to the primary display when unavailable.</param>
+    /// <param name="isMainTaskbarSelected">输出参数：是否选中主任务栏 Output: whether main taskbar is selected</param>
+    /// <returns>任务栏窗口句柄 Taskbar window handle</returns>
+    IntPtr GetSelectedTaskbarHandle(string? selectedMonitorDeviceId, out bool isMainTaskbarSelected);
+
+    /// <summary>
+    /// 获取任务栏的 DPI 缩放比例（GetDpiForWindow / 96）。
+    /// Get DPI scaling factor of the taskbar (GetDpiForWindow / 96).
+    /// </summary>
+    /// <returns>DPI 缩放比例，句柄无效时返回 0 DPI scaling factor, returns 0 if handle is invalid</returns>
+    double GetTaskbarDpiScale(IntPtr taskbarHandle);
+
+    /// <summary>
+    /// 获取任务栏窗口的屏幕坐标边界。
+    /// Gets the taskbar window bounds in screen coordinates.
+    /// </summary>
+    bool TryGetTaskbarRect(IntPtr taskbarHandle, out RECT rect);
+
+    /// <summary>获取任务栏所属屏的物理边界，包括跨屏自动隐藏时。/ Gets physical bounds of the owning screen even while the bar slides across displays.</summary>
+    Rect GetTaskbarMonitorBounds(IntPtr taskbarHandle, RECT rect);
+
+    /// <summary>
+    /// 获取任务栏当前停靠的屏幕边缘（底部、顶部、左侧或右侧）。
+    /// Gets the screen edge to which the taskbar is currently docked (bottom, top, left, or right).
+    /// </summary>
+    TaskbarEdge GetTaskbarEdge(IntPtr taskbarHandle);
+
+    /// <summary>
+    /// 判断任务栏是否沿屏幕垂直方向停靠。
+    /// Determines whether the taskbar is docked along a vertical screen edge.
+    /// </summary>
+    bool IsTaskbarVertical(IntPtr taskbarHandle);
+
+    /// <summary>
+    /// 异步检查任务栏响应，仅在本地窗口上配置独立停靠，不与 Explorer 建立父子或所有权关系。
+    /// Probe the tray asynchronously and prepare a local popup without a shell parent or owner.
+    /// </summary>
+    Task<bool> DockWindowAsync(IntPtr windowHandle, IntPtr taskbarHandle, Func<bool> canAttach);
+
+    /// <summary>
+    /// 应用输入区域，使窗口仅在指定矩形区域可见和可交互（SetWindowRgn）。
+    /// Clips the window so only the given rects are visible and hit-testable (SetWindowRgn).
+    ///
+    /// 用途 Purpose:
+    /// 媒体栏只占任务栏一部分，其他区域需要点击穿透，让任务栏原有控件可交互。
+    /// Media bar occupies only part of taskbar; other areas need click-through so original taskbar controls remain interactive.
+    /// </summary>
+    bool ApplyInputRegion(IntPtr windowHandle, IReadOnlyList<RECT> rects);
+}

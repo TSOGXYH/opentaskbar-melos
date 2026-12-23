@@ -1,0 +1,191 @@
+# Changelog
+
+All notable changes to the Rust workspace are recorded here. Versions follow the
+`version` in the root `Cargo.toml`; the release tag and the MSIX identity are
+gated against it by `cargo xtask gate version`.
+
+## Unreleased
+
+### Windows taskbar recovery
+
+- Verify native taskbar content before replacement and after restoration, including the Windows 11 XAML Start button.
+- Retain recovery state through failed shell operations and recheck it after final process exit.
+- Recover a dock whose UI remains unresponsive, and preserve newer dock sessions during recovery.
+
+### Dock interaction
+
+- Hover over a running app while dragging to activate its window. For apps with multiple windows, hover over a thumbnail to activate the selected window.
+
+### Multi-monitor behavior
+
+- Keep the custom Alt+Tab selection available when foreground focus is declined, forward the final Alt release through its input owner, and verify the selected target before starting Genie.
+- Preview incoming widgets in the destination Dock and save the selected position in its combined item order.
+- Keep running-window indicators and previews on their owning monitor when the Dock is mirrored.
+- Support moving windows between Docks and dragging widgets between Docks and Dynamic Islands, while preserving independent widget placements.
+- Preserve per-monitor fullscreen suppression while using the custom Alt+Tab switcher, and keep the switcher open when a window closes.
+- Improve AppBar monitor geometry and use a bounded, process-scoped placement fallback for newly launched windows when the Shell ignores the monitor hint.
+- Align the secondary Dock's bottom reservation with the painted pill and report per-monitor maximized frames and DPI separately from Dock scaling.
+
+### Performance
+
+- Fewer idle wakeups and less polled work by coalescing polls, parking workers and reusing handles across the dock, shell, widgets and platform layers: no idle CPU regression measured against master (p50 unchanged) and fewer worker threads.
+- Screen Time, widget flyouts and the Dynamic Island reuse cached layout, text and icon work instead of redoing it per frame.
+- The dock starts faster in warm runs (ready 0.44-0.66 s vs 0.62-0.89 s in the balanced measurement).
+
+## 0.3.6-stable
+
+### Widgets and flyouts
+
+- Bluetooth battery values retained after a failed refresh now appear subdued, making cached readings distinct from live device status.
+- GitHub PR & Issues keeps the audio widget's minimum width when the dock is crowded and has slightly wider count spacing.
+- Redesigned flyouts now respect the configured glass transparency instead of forcing a mostly opaque gradient layer.
+
+### Settings
+
+- The Settings window now only writes when you press Save. Theme pack apply,
+  theme pack deletion, widget credentials (stock market, GitHub, email) and the
+  Cursor sign-in state are staged like every other field, so Cancel discards
+  them instead of some edits being persisted behind the dialog.
+
+### Touchpad gestures
+
+- Fixed three-finger swipes in community and portable builds. Swiping down
+  shows the desktop and swiping back up restores the windows when those
+  gestures are enabled in Windows.
+
+### Windows Start menu
+
+- Fixed Start opening partly off-screen on scaled and mixed-resolution displays
+  (#487). The dock now measures the visible Start region, fits it to the button's
+  monitor and verifies placement again when the panel changes during opening.
+
+### Packaging and distribution
+
+- Release assets switched to fixed short names: `OpenTaskbar-{x64,x86}.exe`,
+  `OpenTaskbar-{x64,x86}.msi` and `OpenTaskbar-{x64,x86}-portable.zip` (the MSIX
+  packages keep their versioned `OpenTaskbar_<version>.0_<arch>.msix` names and
+  Store identity). The tag remains in the download URL path, so older releases
+  keep working under their historical names and the latest stable build is at
+  `releases/latest/download/<asset>`. The in-app updater selects assets by
+  architecture suffix and GitHub digest, so it accepts both namings.
+- The public release now uploads exactly 9 assets (8 packages plus
+  `checksums.txt`). `release-manifest.json` (schemaVersion 4) and the generated
+  WinGet/Scoop descriptors are retained in a 90-day CI technical artifact
+  instead of the release asset list; descriptors remain deterministically
+  regenerable from `checksums.txt` and the tag after that artifact expires.
+- Release notes now start with a download table (full GitHub URLs) and a
+  verification section.
+- Installer language transforms are embedded in the MSI
+  (`_Storages`); the earlier standalone `.mst` assets are no longer produced.
+
+## 0.3.5-stable
+
+### New widgets and integrations
+
+- Added Keep Awake (Caffeine), Shutdown Timer, Sticky Notes, and per-app Network Speed breakdown.
+- Added Finance category with 8 revenue widgets (Total Revenue, Stripe, Polar, Lemon Squeezy, Paddle, Gumroad, Dodo, Shopify) and Markets (Crypto/FX/Gold).
+- Added Site Uptime Monitor, Eyedropper Color Picker with crosshair loupe, Calendar & Next Meeting (ICS with ETag caching), Studio Mic Mute & Privacy Guard, and Zero-login Kick Live & Followers widgets.
+- Added instant Screenshot & Screen Record flyout actions, Developer widget redesign with `gh auth token` support and brand atmosphere headers, YouTube Data API v3 flyout refresh and 429 backoff, and World Clock UTC+13/+14 support.
+- Expanded the built-in catalog to **65 widgets** (67 supported widget IDs including hidden legacy aliases).
+
+### Localization and stability
+
+- Added Traditional Chinese (Taiwan, `zh-TW`) as the 15th bundled locale across all **2825 Rust catalog keys** and **1134 frozen reference keys**, including MSIX resource declaration.
+- Hardened taskbar AppBar deduplication, `SpyYieldGuard`, async shell broadcasts, log I/O, brightness worker shutdown, and Dynamic Island placement limits.
+
+### Core and platform
+
+- Added an optional Genie window transition for eligible single-window dock actions. The effect uses a short-lived window capture and respects the Windows animation preference.
+- Refined the Genie transition so the edge nearest the dock forms a curved neck before the rest of the window follows into the icon.
+- Fresh installs and existing settings without a saved consent answer now ask before hiding the Windows taskbar. Declining keeps the native taskbar and runs the dock next to it.
+- Flyout repositioning now follows the taskbar-replacement consent: it only moves the Windows Start, Search and Quick Settings flyouts while taskbar replacement itself is on (fresh installs record the choice explicitly), and declined users keep fully native flyout positions in every channel.
+- The low-level keyboard hooks are now scoped: the Escape hook runs only during a dock item drag, and the Win-key hook only while Win-key reveal, the Dynamic Island volume OSD or the `Win+1..9` dock shortcuts (taskbar replacement only) need it.
+- The crash watchdog restores a hidden Windows taskbar with default settings even when its recovery journal is missing, and no longer resets the user's own auto-hide preference when the taskbar is already visible.
+- Uninstalling the MSI now closes a running OpenTaskbar, restores the Windows taskbar and removes the per-user Run entry and logon task (`OpenTaskbar.exe --uninstall-cleanup`). The shortcut description is now trademark-neutral.
+
+- Development release tags now default to the first eight characters of Git HEAD (e.g. `v0.3.5-0123abcd`). Stable tags remain `vX.Y.Z-stable`; legacy `dev` and `dev.N` tags remain supported. Release binaries embed their exact tag, and the updater compares same-base commit builds by publication date rather than hash order.
+
+- Hardened the Rust release CLI with clean-commit provenance, staged package promotion, strict options, doctor/clean commands, validated WinGet manifests and native release workflows. Removed the superseded PowerShell release scripts.
+
+### Packaging and build outputs
+
+- Consolidated Cargo, portable release, MSIX and CI build outputs under `artifacts/`.
+- Release packages now ship one app executable per architecture; the architecture-checked watchdog remains embedded and is extracted at runtime for crash recovery. The release manifest is schema version 3 and no longer lists a separate watchdog executable.
+- Added a per-user WiX v5 MSI installer per architecture (`OpenTaskbar-vX.Y.Z-stable-win-{x64,x86}.msi`) with a Destination Folder page so the app can be installed into any directory. It adds Start Menu and desktop shortcuts, an optional "Launch OpenTaskbar" checkbox, appears in Settings → Apps for uninstall, and leaves the portable EXE unchanged. Newer dev/stable builds replace older ones with the same `X.Y.Z`; the fourth MSI version field records the channel. `cargo xtask release msi`, `cargo xtask gate msi` and `packaging/msi/OpenTaskbar.wxs` build and verify it, including a silent install/uninstall smoke test into a custom folder in `manual-packaging.yml` and `release.yml`; MSI assets are included in checksums and SLSA attestation.
+- The English MSI is accompanied by 13 small language transforms (`.mst`, one per remaining app locale) built from the same package; applying one localizes the wizard without shipping 13 more 24 MB installers.
+- Stable releases include generated winget manifests (`installer`, `defaultLocale` and `version`, matching the winget-pkgs layout) and a Scoop manifest, all with hashes from `checksums.txt`; `cargo xtask release manifests` and `cargo xtask gate manifests` generate and verify them. Submission to winget-pkgs / Scoop buckets remains manual.
+- Added [Installing](docs/guides/installing.md) covering the wizard, language transforms, silent/custom-folder deployment and package-manager status.
+
+### Removed features and stale code paths
+
+- Removed the eight-step Getting Started onboarding guide, its first-run launch and Preferences replay entry. Older settings files discard the retired onboarding progress when loaded.
+- Removed the bundled file manager, per-monitor top bar and Wi-Fi panel, including their launch modes, settings toggles, dock menu entries and 50 panel-only locale keys. The Rust catalog gate is now **2407 keys** in each of 14 languages; the frozen reference snapshots are at 1134 keys.
+- Removed the remaining outdated documentation, history and source-path references. Documentation now describes the root workspace first — `Cargo.toml`, `crates/`, `scripts/` — alongside `docs/`, `resources/`, `packaging/`, `tests/` and `tools/`, plus the shared `%LOCALAPPDATA%\OpenTaskbar` data folder.
+
+### Repository and pipeline
+
+- Flattened the Rust workspace into the repository root: `Cargo.toml`, `Cargo.lock`, `crates/` and the merged README now live at the top level; bundled data lives in `resources/fonts/`, `resources/assets/` and `resources/themes/`. CI path filters, packaging scripts, docs and test helpers resolve paths from the new root.
+- MSIX packaging uses `packaging/msix/AppxManifest.Rust.xml`; the release workflow builds x64/x86 Rust EXEs, ZIPs and MSI installers from the same portable payload.
+- Local `dev` and `test` builds now keep only line tables for workspace crates and drop debug info for dependencies, which shrinks the debug PDB and target directory. Full debug info is available with `cargo build --profile debugging`; see `.github/CONTRIBUTING.md`.
+
+### Behavior and UI
+
+- Restored the shared `%LOCALAPPDATA%\OpenTaskbar\log.txt` diagnostics path (rotated to `log.old.txt`) so users, support instructions and the bug-report template all point at one file. An existing `opentaskbar.log` from the Rust-only build is moved over on first run.
+- Dynamic Island navigation chevrons, page dots, expand and pin controls are hidden at rest so widget chips fill the capsule; they reappear on hover, and an expanded detail card or pinned island keeps its controls reachable. The outer capsule width stays fixed while the viewport clip, chip layout and hit testing follow the same visibility state.
+- Improved primary button text contrast for stock and custom accents and made native DirectWrite surfaces use the selected font family. Custom themes should use `SurfaceDanger` for danger colors; `WidgetFocusAccent` no longer changes that role.
+- Task and AI agent previews now show their actual widget state; when their data is not initialized, the chip reports it as unavailable.
+- Widget previews use density-adjusted widths, active palette colors and proportional meter fills. Clipboard and shelf previews show live state, and unavailable AI quota windows no longer appear as zero usage. Corrected UI Automation client identifiers and improved switch and dropdown interaction targets.
+- Custom widgets show an unavailable state after a failed poll instead of presenting cached values as current; a later successful poll restores the latest data.
+- Improved bundled Solarized dark text contrast on Settings backgrounds and controls. Existing installed theme files are preserved and are not automatically replaced.
+- Added keyboard traversal and control-specific activation to widget flyouts, kept Dynamic Island selection through strip regrouping, and corrected low-battery fill and Focus Mode motion.
+- Added local Quick Notes and Todo widgets with atomically stored records, pinned and recent notes, recoverable drafts, task completion tracking and localized flyouts.
+- Added File Drop with bounded local path references, Dock and flyout drop targets, stale-reference feedback, and shelf clearing that leaves original files untouched.
+- Added Clipboard History with a bounded, locally stored list of copied text and an opt-in clipboard listener that is stopped when the widget is disabled.
+- Added Currency (ECB reference rates), Crypto (Kraken spot prices), Stock Market and Git Status widgets with localized settings, manual refresh and explicit unavailable states.
+- Added GitHub Activity and Outlook Email widgets. GitHub Activity reads the authenticated account's review requests; Email requests only account identifiers and the Inbox unread count through Microsoft Graph.
+- Added an eight-step interactive Getting Started guide with deterministic sample content, keyboard navigation and a replay entry in Preferences.
+- Added a vertical Dock layout for the left and right screen edges, sharing one axis-aware layout, hit-testing and DirectComposition chip implementation with the horizontal Dock.
+- Added keyboard focus traversal across Dock items and widget content, with focus revealed on screen while scrolling.
+- Made the Notch statistics details scrollable and applied the shared typography roles to flyouts and settings surfaces.
+- Network speed now distinguishes unavailable samples from zero traffic and uses a shared chart scale. If network counters reset, incomplete session totals are shown as unavailable until the next application session.
+- Kept Background Apps pins in a compact strip beside the Background Apps button with overflow in the flyout, and fixed opening a pin so it restores a window instead of launching helper executables.
+- Fixed launching Store/packaged apps and helper-process apps such as Steam from the dock; shortcuts can also be dropped onto the dock.
+- Refreshed Settings and Background Apps panels with coordinated light/dark styling, responsive navigation and inline pin/window controls.
+- Applied active theme and theme-pack tokens, including Dynamic Island background color and opacity controls.
+- Read playback progress from a matching LibreWolf tab when Windows omits the media timeline; show an unavailable-duration state when no usable timeline exists.
+- Added transition/error states for Wi-Fi and Bluetooth radio toggles and placed Night Light and Windows quick-settings shortcuts together in Quick Settings.
+- Simplified the system metrics widget and its flyouts; removed the duplicate Show Desktop widget in favor of the permanent taskbar edge strip.
+
+### Localization
+
+- Translated the 188 remaining English fallbacks in the `ru-RU` catalog (Dynamic Island, dock spacing, theme editor fields, borders, date formats, speed test, focus break, seek and Start menu labels). The remaining en-US-identical values are units, placeholder-only templates, format examples and product names (`Wi-Fi`, `Bluetooth`, `VPN`, `Dynamic Island`, `Windows`, `GPU`). The regression budget drops from 211 to 30 in both `cargo xtask gate locale` and `crates/opentaskbar-core/tests/i18n_parity.rs`.
+
+### Documentation
+
+- Refreshed `README.md`, `PRIVACY.md`, `SECURITY.md`, `CODE_OF_CONDUCT.md`, `docs/**` and `.github/*.md` against the current Rust implementation: CLI modes, 34 catalog widgets, 14 languages / 2407 keys, theme packs, and journal/watchdog recovery.
+
+## 0.3.5 - 2026-11-27
+
+### Rust-only application
+
+- OpenTaskbar is now a Rust-only GPUI application. Source lives in `crates/opentaskbar-core`, `crates/opentaskbar-shell` and `crates/opentaskbar-app` under the repository-root Cargo workspace; portable EXEs, MSIX packages and release ZIPs are all produced from that workspace.
+- `ci.yml` is the baseline gate (fmt, clippy, tests, release build); `rust-ci.yml` adds the watchdog/x86 and locale-parity checks. CodeQL analyses the Rust workspace and the native C watchdog (`tools/watchdog/watchdog.c`) on every branch and PR.
+- `release.yml` builds only Rust x64/x86 EXEs and ZIPs plus `checksums.txt`, a schemaVersion 2 `release-manifest.json` and `release-notes.md`, with SLSA attestation, optional report-only VirusTotal scanning and the protected `release` environment. There is no performance-baseline workflow; a Rust benchmark suite does not exist yet.
+- Dependabot tracks Cargo and GitHub Actions, and dependency review watches the Rust lockfiles.
+
+### Recovery and reliability
+
+- `crates/opentaskbar-shell/build.rs` compiles the watchdog for the exact target architecture, verifies its PE machine (x64 `0x8664`, x86 `0x014C`) and embeds it via `include_bytes!`. The watchdog runs as a separate process with a 1 s heartbeat and restores Explorer's taskbar after three missed 4 s timeouts.
+- The taskbar journal records only the supported AppBar state bits, rejects invalid/stale values and is cleared only after the primary and secondary taskbars are visible. `OpenTaskbar.exe --restore` replays the journal manually.
+- Auto-hide re-evaluates fullscreen state per monitor from real app windows, filters shell overlays and keeps the dock visible while flyouts are open. Flyout journals preserve generation/identity across Explorer restarts.
+
+### Settings, themes and localization
+
+- All settings are stored in `%LOCALAPPDATA%\OpenTaskbar\settings.json` with a shared PascalCase schema; unknown keys are preserved, invalid JSON is backed up before defaults are restored, and profiles round-trip without data loss.
+- Added a fourth per-surface material, True black (OLED), plus independent display-care settings: reduced glow, burn-in shift, low-battery/Night Light triggers, ambient mode and an animation frame cap. The 17 new locale keys are translated into all 14 catalogs.
+- All 14 Rust locale catalogs contain **1687 keys** with identical key sets; the frozen reference snapshots under `tests/reference/locales` stay at 1046 keys. the locale gate (`cargo xtask gate locale`) and `crates/opentaskbar-core/tests/i18n_parity.rs` enforce both counts, required keys, non-empty values and placeholder retention.
+- Six bundled theme packs are installed into `%LOCALAPPDATA%\OpenTaskbar\Themes`. Widget packs resolve typed design tokens with a 256-token limit; unknown or wrongly typed values are skipped, and user surface settings always win over theme colors.
+
+### Version gate
+
+- Release tag ↔ Cargo workspace version `0.3.5` ↔ MSIX identity `0.3.5.0` must match before any build. `cargo xtask release package` generates the versioned x64/x86 EXE and ZIP names (`OpenTaskbar-v0.3.5-win-{x64,x86}.exe/.zip`), records each watchdog's architecture/PE machine/SHA-256 and verifies every checksum row against disk before attestation.

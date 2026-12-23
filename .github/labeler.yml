@@ -1,0 +1,28 @@
+area/core:
+  - changed-files:
+      - any-glob-to-any-file:
+          - 'crates/**'
+          - 'Cargo.toml'
+          - 'resources/fonts/**'
+          - 'resources/assets/**'
+          - 'resources/themes/**'
+          - 'tools/watchdog/**'
+
+area/ci:
+  - changed-files:
+      - any-glob-to-any-file:
+          - '.github/**'
+
+area/docs:
+  - changed-files:
+      - any-glob-to-any-file:
+          - 'README.md'
+          - 'CHANGELOG.md'
+          - 'LICENSE'
+          - 'docs/**'
+          - '.github/CONTRIBUTING.md'
+
+area/tests:
+  - changed-files:
+      - any-glob-to-any-file:
+          - 'crates/**/tests/**'

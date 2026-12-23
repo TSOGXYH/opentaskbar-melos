@@ -1,0 +1,485 @@
+<windows:LayeredGlassWindow x:Class="AFMediaBar.Views.Windows.UpdateCeremonyCardWindow"
+        xmlns:windows="clr-namespace:AFMediaBar.Views.Windows"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+        xmlns:components="clr-namespace:AFMediaBar.Components"
+        Title="{DynamicResource Loc.Update.Card.WindowTitle}"
+        Width="560" MinWidth="0" MinHeight="0" SizeToContent="Height"
+        ShowInTaskbar="False" Topmost="False" ResizeMode="NoResize"
+        WindowStyle="None" WindowStartupLocation="Manual"
+        WindowBackdropType="None"
+        WindowCornerPreference="DoNotRound"
+        ExtendsContentIntoTitleBar="True" AllowsTransparency="True"
+        Background="Transparent" BorderBrush="Transparent" BorderThickness="0"
+        FontFamily="{DynamicResource AppPlayerTextFontFamily}"
+        FontWeight="Normal" Foreground="#22211F"
+        UseLayoutRounding="True" SnapsToDevicePixels="True"
+        Typography.NumeralAlignment="Tabular" Typography.NumeralStyle="Lining"
+        TextOptions.TextFormattingMode="Ideal" TextOptions.TextRenderingMode="Grayscale" TextOptions.TextHintingMode="Animated"
+        PreviewKeyDown="Window_PreviewKeyDown">
+
+    <windows:LayeredGlassWindow.Resources>
+        <LinearGradientBrush x:Key="NotesFade" StartPoint="0,0" EndPoint="0,1">
+            <GradientStop Color="Black" Offset="0.87" />
+            <GradientStop Color="Transparent" Offset="1" />
+        </LinearGradientBrush>
+        <Style x:Key="UpdateFocusVisual" TargetType="Control">
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate>
+                        <Border Margin="-2.5" BorderBrush="#CF441D" BorderThickness="1.2" CornerRadius="10" />
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Sleeve controls -->
+        <Style x:Key="UpdateSecondaryButtonStyle" TargetType="Button">
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Height" Value="35" />
+            <Setter Property="Padding" Value="13,0" />
+            <Setter Property="Foreground" Value="#282620" />
+            <Setter Property="Background" Value="#110F0D09" />
+            <Setter Property="FontSize" Value="12.5" />
+            <Setter Property="FontWeight" Value="Medium" />
+            <Setter Property="components:GlassControlMotion.Enabled" Value="True" />
+            <Setter Property="components:GlassControlMotion.HoverScale" Value="1.01" />
+            <Setter Property="components:GlassControlMotion.PressedScale" Value="0.97" />
+            <Setter Property="FocusVisualStyle" Value="{StaticResource UpdateFocusVisual}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Surface" Background="{TemplateBinding Background}"
+                                CornerRadius="9" RenderTransformOrigin="0.5,0.5">
+                            <Border.RenderTransform><ScaleTransform /></Border.RenderTransform>
+                            <Grid>
+                                <Border x:Name="HoverSheen" Background="#17000000" CornerRadius="9" Opacity="0" />
+                                <Border x:Name="PressedShade" Background="#29000000" CornerRadius="9" Opacity="0" />
+                                <ContentPresenter Margin="{TemplateBinding Padding}"
+                                                  HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            </Grid>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="0.46" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="UpdatePrimaryButtonStyle" TargetType="Button" BasedOn="{StaticResource UpdateSecondaryButtonStyle}">
+            <Setter Property="Background" Value="#22221F" />
+            <Setter Property="Foreground" Value="#FAF8EF" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Padding" Value="15,0,16,0" />
+            <Style.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter Property="Background" Value="#424039" />
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+        <Style x:Key="UpdateGhostButtonStyle" TargetType="Button" BasedOn="{StaticResource UpdateSecondaryButtonStyle}">
+            <Setter Property="Foreground" Value="#59564F" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="Height" Value="32" />
+            <Setter Property="Padding" Value="8,0" />
+        </Style>
+        <Style x:Key="UpdateHeaderIconButtonStyle" TargetType="Button" BasedOn="{StaticResource UpdateGhostButtonStyle}">
+            <Setter Property="Width" Value="30" />
+            <Setter Property="Height" Value="30" />
+            <Setter Property="Padding" Value="0" />
+        </Style>
+    </windows:LayeredGlassWindow.Resources>
+
+    <!--
+        Bypass WPF-UI FluentWindow's default ControlTemplate:
+        eliminates the opaque rectangular background bleed around transparent shadow margins
+        and prevents the 1px Win10 default window border on layered surfaces (BUG-099 / BUG-008).
+    -->
+    <windows:LayeredGlassWindow.Template>
+        <ControlTemplate TargetType="{x:Type windows:UpdateCeremonyCardWindow}">
+            <AdornerDecorator>
+                <ContentPresenter
+                    Content="{TemplateBinding Content}"
+                    ContentTemplate="{TemplateBinding ContentTemplate}"
+                    ContentStringFormat="{TemplateBinding ContentStringFormat}" />
+            </AdornerDecorator>
+        </ControlTemplate>
+    </windows:LayeredGlassWindow.Template>
+
+    <!-- Generous transparent margin keeps two-tier elevation shadows cleanly unclipped on all edges -->
+    <Grid x:Name="CardRoot"
+          Margin="30,24,30,36"
+          Background="{x:Null}"
+          ClipToBounds="False"
+          RenderTransformOrigin="0.5,0.5"
+          KeyboardNavigation.TabNavigation="Cycle">
+        <Grid.RenderTransform>
+            <TransformGroup>
+                <ScaleTransform x:Name="CardRootScale" ScaleX="1" ScaleY="1" />
+                <TranslateTransform x:Name="CardRootTranslate" />
+            </TransformGroup>
+        </Grid.RenderTransform>
+
+        <Grid x:Name="CardShell" ClipToBounds="False">
+            <!-- Two-tier floating desktop elevation shadow (blur strictly inside outer margin) -->
+            <Border x:Name="AmbientShadow"
+                    Margin="6,10,6,-8"
+                    CornerRadius="20"
+                    Background="#66000000"
+                    IsHitTestVisible="False">
+                <Border.Effect>
+                    <BlurEffect x:Name="AmbientShadowBlur" Radius="22" KernelType="Gaussian" />
+                </Border.Effect>
+            </Border>
+            <Border x:Name="ContactShadow"
+                    Margin="2,5,2,-4"
+                    CornerRadius="20"
+                    Background="#58000000"
+                    IsHitTestVisible="False">
+                <Border.Effect>
+                    <BlurEffect x:Name="ContactShadowBlur" Radius="7" KernelType="Gaussian" />
+                </Border.Effect>
+            </Border>
+
+            <!-- Warm paper sleeve -->
+            <Border x:Name="CardVessel"
+                    CornerRadius="20"
+                    ClipToBounds="True"
+                    MouseLeftButtonDown="CardVessel_MouseLeftButtonDown">
+                <Border.Background>
+                    <LinearGradientBrush StartPoint="0,0" EndPoint="0.8,1">
+                        <GradientStop Color="#F7F5ED" Offset="0" />
+                        <GradientStop Color="#ECE9DF" Offset="1" />
+                    </LinearGradientBrush>
+                </Border.Background>
+                <Grid x:Name="CardClipGrid" ClipToBounds="True" SizeChanged="CardClipGrid_SizeChanged">
+                    <Grid.Clip>
+                        <RectangleGeometry x:Name="CardClipGeometry" Rect="0,0,500,260" RadiusX="20" RadiusY="20" />
+                    </Grid.Clip>
+
+                    <!-- Procedural blue-noise anti-banding veil (zero 8-bit gradient rings) -->
+                    <Rectangle x:Name="CardDitherVeil" Panel.ZIndex="0" Opacity="0.09" IsHitTestVisible="False" />
+
+                    <!-- =========================================================================
+                         STAGE A: RELEASE INVITATION VIEW
+                         ========================================================================= -->
+                    <components:UpdateTurntable x:Name="Turntable" Margin="0,0,0,62"
+                                                HorizontalAlignment="Left" VerticalAlignment="Center" />
+                    <Grid x:Name="InvitationLayer" Panel.ZIndex="10" Margin="0,0,0,18">
+                        <Grid.RenderTransform>
+                            <TranslateTransform x:Name="InvitationTranslate" />
+                        </Grid.RenderTransform>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" MinHeight="231" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+                        <Grid Margin="208,16,20,6" Height="209" VerticalAlignment="Top">
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="30" />
+                                <RowDefinition Height="*" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <TextBlock x:Name="CurrentVersionText" FontSize="12" Foreground="#615E56" />
+                                    <TextBlock Margin="6,0" FontSize="12" FontWeight="SemiBold" Foreground="#BE391B" Text="→" />
+                                    <TextBlock x:Name="TargetVersionText" FontSize="12" FontWeight="SemiBold" Foreground="#22211F" />
+                                    <TextBlock x:Name="ReleaseMetaText" Margin="10,0,0,0" FontSize="11.5"
+                                               Foreground="#68645D" VerticalAlignment="Center" />
+                                </StackPanel>
+                                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="8,0,0,0">
+                                    <Button x:Name="MinimizeButton"
+                                            Style="{StaticResource UpdateHeaderIconButtonStyle}"
+                                            AutomationProperties.Name="{DynamicResource Loc.Update.Card.Action.Minimize}"
+                                            ToolTip="{DynamicResource Loc.Update.Card.Action.Minimize}"
+                                            Click="MinimizeButton_Click">
+                                        <ui:SymbolIcon Symbol="Subtract16" FontSize="12" />
+                                    </Button>
+                                    <Button x:Name="CloseButton"
+                                            Margin="4,0,0,0"
+                                            Style="{StaticResource UpdateHeaderIconButtonStyle}"
+                                            AutomationProperties.Name="{DynamicResource Loc.Common.Close}"
+                                            ToolTip="{DynamicResource Loc.Common.Close}"
+                                            Click="CloseButton_Click">
+                                        <ui:SymbolIcon Symbol="Dismiss16" FontSize="12" />
+                                    </Button>
+                                </StackPanel>
+                            </Grid>
+
+                            <ScrollViewer x:Name="NotesScroll" Grid.Row="1" Margin="0,8,4,0" ScrollChanged="NotesScroll_OnScrollChanged"
+                                          VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                                <StackPanel Margin="0,0,10,0">
+                                    <TextBlock x:Name="HeadlineText" FontSize="20" FontWeight="SemiBold"
+                                               Foreground="#1C1B18" TextWrapping="Wrap" />
+                                    <TextBlock x:Name="SubtitleText" FontSize="12.5" Margin="0,6,0,0" LineHeight="19"
+                                               Foreground="#57544D" TextWrapping="Wrap" Visibility="Collapsed" />
+                                    <Border x:Name="ChangelogCard" Margin="0,9,0,0">
+                                        <StackPanel x:Name="ChangelogItemsHost" />
+                                    </Border>
+                                </StackPanel>
+                            </ScrollViewer>
+                            <Grid x:Name="ChangelogFooterRow" Grid.Row="2" Margin="0,4,0,0" Visibility="Collapsed">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock x:Name="ChangelogMoreText"
+                                           Grid.Column="0"
+                                           VerticalAlignment="Center"
+                                           FontSize="11.5"
+                                           Foreground="#68645D" />
+                                <Button x:Name="ViewFullChangelogButton"
+                                        Grid.Column="1"
+                                        Height="26"
+                                        Padding="8,0"
+                                        Style="{StaticResource UpdateGhostButtonStyle}"
+                                        Click="ViewFullChangelogButton_Click">
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                        <TextBlock x:Name="ViewFullChangelogLabel" VerticalAlignment="Center" FontSize="11.5" />
+                                        <ui:SymbolIcon Symbol="Open16" FontSize="11" Margin="5,0,0,0" VerticalAlignment="Center" />
+                                    </StackPanel>
+                                </Button>
+                            </Grid>
+                        </Grid>
+                        <Grid Grid.Row="1" Margin="24,9,24,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock x:Name="PreviewNotice" Visibility="Collapsed" Margin="0,0,10,0" FontSize="11.5"
+                                       VerticalAlignment="Center" Foreground="#68645D" TextWrapping="Wrap" />
+                            <Grid Grid.Column="1" VerticalAlignment="Center">
+                                <Grid.Style>
+                                    <Style TargetType="Grid">
+                                        <Setter Property="MinWidth" Value="{Binding ActualWidth, ElementName=NotesScroll}" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding Visibility, ElementName=SnoozeButton}" Value="Collapsed">
+                                                <Setter Property="MinWidth" Value="0" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Grid.Style>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <Button x:Name="UpdateNowButton" MinWidth="98" Padding="10,0,11,0"
+                                        IsDefault="True"
+                                        Style="{StaticResource UpdatePrimaryButtonStyle}"
+                                        Click="UpdateNowButton_Click">
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                        <ui:SymbolIcon x:Name="UpdateNowIcon"
+                                                       Symbol="ArrowDownload16"
+                                                       FontSize="13.5"
+                                                       Margin="0,1,7,0"
+                                                       VerticalAlignment="Center" />
+                                        <TextBlock x:Name="UpdateNowLabel" FontSize="13" VerticalAlignment="Center" />
+                                    </StackPanel>
+                                </Button>
+
+                                <Button x:Name="SnoozeButton" Grid.Column="1" MinWidth="98" Padding="10,0"
+                                        Margin="10,0,0,0"
+                                        Style="{StaticResource UpdateSecondaryButtonStyle}"
+                                        Click="SnoozeButton_Click">
+                                    <TextBlock x:Name="SnoozeLabel" FontSize="13" VerticalAlignment="Center" />
+                                </Button>
+                            </Grid>
+
+                            <Button x:Name="SkipVersionButton" Padding="4,0"
+                                    Grid.Column="0"
+                                    HorizontalAlignment="Left"
+                                    VerticalAlignment="Center"
+                                    Style="{StaticResource UpdateGhostButtonStyle}"
+                                    Click="SkipVersionButton_Click">
+                                <TextBlock x:Name="SkipVersionLabel" VerticalAlignment="Center" />
+                            </Button>
+                        </Grid>
+                    </Grid>
+
+                    <!-- =========================================================================
+                         STAGE B: PROGRESS / READY / FAILED VIEW
+                         ========================================================================= -->
+                    <Grid x:Name="CeremonyLayer"
+                          Panel.ZIndex="15"
+                          Margin="0,0,0,18"
+                          Opacity="0"
+                          Visibility="Collapsed"
+                          IsHitTestVisible="False"
+                          RenderTransformOrigin="0.5,0.5">
+                        <Grid.RenderTransform>
+                            <TranslateTransform x:Name="CeremonyTranslate" />
+                        </Grid.RenderTransform>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" MinHeight="228" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+                        <StackPanel Margin="208,16,20,14" VerticalAlignment="Center">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <WrapPanel VerticalAlignment="Center">
+                                    <TextBlock x:Name="CeremonyVersionTag" FontSize="13" FontWeight="SemiBold"
+                                               Foreground="#292823" Margin="0,0,10,0" />
+                                    <TextBlock x:Name="CeremonyModeTag" FontSize="11.5" Foreground="#66635D" VerticalAlignment="Center" />
+                                </WrapPanel>
+                                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="8,0,0,0">
+                                    <Button x:Name="CeremonyMinimizeButton"
+                                            Style="{StaticResource UpdateHeaderIconButtonStyle}"
+                                            AutomationProperties.Name="{DynamicResource Loc.Update.Card.Action.Minimize}"
+                                            ToolTip="{DynamicResource Loc.Update.Card.Action.Minimize}"
+                                            Click="MinimizeButton_Click">
+                                        <ui:SymbolIcon Symbol="Subtract16" FontSize="12" />
+                                    </Button>
+                                    <Button x:Name="CeremonyCloseButton"
+                                            Margin="4,0,0,0"
+                                            Style="{StaticResource UpdateHeaderIconButtonStyle}"
+                                            AutomationProperties.Name="{DynamicResource Loc.Common.Close}"
+                                            ToolTip="{DynamicResource Loc.Common.Close}"
+                                            Click="CeremonyCloseButton_Click">
+                                        <ui:SymbolIcon Symbol="Dismiss16" FontSize="12" />
+                                    </Button>
+                                </StackPanel>
+                            </Grid>
+
+                            <StackPanel x:Name="PhaseCopy" MinHeight="114" VerticalAlignment="Center" Margin="0,12,4,6">
+                                <StackPanel.RenderTransform>
+                                    <TranslateTransform x:Name="PhaseShift" />
+                                </StackPanel.RenderTransform>
+                                <TextBlock x:Name="CeremonyPhaseText" AutomationProperties.LiveSetting="Polite"
+                                           FontSize="21" FontWeight="SemiBold" Foreground="#1C1B18"
+                                           TextWrapping="Wrap" />
+                                <Grid Margin="0,7,0,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock x:Name="CeremonyPercentText" AutomationProperties.LiveSetting="Polite"
+                                               FontFamily="Segoe UI Variable Display, Segoe UI" FontSize="54"
+                                               FontWeight="SemiBold" Foreground="#1C1B18" Margin="-2,0,12,0"
+                                               Typography.NumeralAlignment="Tabular"><Run x:Name="PercentDigits"
+                                               Text="0" /><Run Text="%" FontSize="23" FontWeight="Medium" /></TextBlock>
+                                    <TextBlock x:Name="CeremonyDetailText" Grid.Column="1" FontSize="12.5" LineHeight="19"
+                                               VerticalAlignment="Center" TextWrapping="Wrap" Foreground="#57544D">
+                                        <TextBlock.Style>
+                                            <Style TargetType="TextBlock">
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding Visibility, ElementName=CeremonyPercentText}" Value="Visible">
+                                                        <Setter Property="TextAlignment" Value="Right" />
+                                                        <Setter Property="Margin" Value="0,12,0,0" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </TextBlock.Style>
+                                    </TextBlock>
+                                </Grid>
+                            </StackPanel>
+                            <Grid Height="39" Margin="0,0,4,0" IsHitTestVisible="False">
+                                <components:UpdateWaveform x:Name="Waveform" SnapsToDevicePixels="False"
+                                                           RenderTransformOrigin="0.5,0.5">
+                                    <components:UpdateWaveform.RenderTransform>
+                                        <ScaleTransform x:Name="WaveScale" />
+                                    </components:UpdateWaveform.RenderTransform>
+                                </components:UpdateWaveform>
+                                <StackPanel x:Name="EditionMark" Orientation="Horizontal" VerticalAlignment="Center" Opacity="0">
+                                    <Border Width="23" Height="23" Background="#C33816" CornerRadius="12">
+                                        <Path Stroke="#FFF5E0" StrokeThickness="1.8" StrokeStartLineCap="Round"
+                                              StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                                              Data="M0,4 L3.6,7.5 L10.8,0" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                    </Border>
+                                    <TextBlock Text="{Binding Text, ElementName=CurrentVersionText}" VerticalAlignment="Center"
+                                               Margin="10,0,0,0" FontSize="13" Foreground="#57544D" />
+                                    <TextBlock Text="→" VerticalAlignment="Center" Margin="9,0" Foreground="#AE3116" />
+                                    <TextBlock Text="{Binding Text, ElementName=TargetVersionText}" VerticalAlignment="Center"
+                                               FontWeight="SemiBold" FontSize="13" Foreground="#22211F" />
+                                </StackPanel>
+                            </Grid>
+                        </StackPanel>
+
+                        <Grid x:Name="CeremonyFooter" Grid.Row="1" Margin="24,9,24,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+
+                            <TextBlock x:Name="CeremonyFooterHintText"
+                                       Grid.Column="0"
+                                       Margin="0,0,12,0"
+                                       VerticalAlignment="Center"
+                                       FontSize="11.5"
+                                       Foreground="#68645D"
+                                       TextWrapping="Wrap" />
+
+                            <Grid Grid.Column="1" VerticalAlignment="Center">
+                                <Grid.Style>
+                                    <Style TargetType="Grid">
+                                        <Setter Property="MinWidth" Value="{Binding ActualWidth, ElementName=PhaseCopy}" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding Visibility, ElementName=CeremonyPrimaryActionButton}" Value="Collapsed">
+                                                <Setter Property="MinWidth" Value="0" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Grid.Style>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <Button x:Name="CeremonyPrimaryActionButton" Padding="10,0,11,0"
+                                        Style="{StaticResource UpdatePrimaryButtonStyle}"
+                                        Visibility="Collapsed"
+                                        Click="CeremonyPrimaryActionButton_Click">
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                        <ui:SymbolIcon x:Name="CeremonyPrimaryActionIcon"
+                                                       Symbol="ArrowClockwise16"
+                                                       FontSize="13.5"
+                                                       Margin="0,1,7,0"
+                                                       VerticalAlignment="Center" />
+                                        <TextBlock x:Name="CeremonyPrimaryActionLabel" FontSize="13" VerticalAlignment="Center" />
+                                    </StackPanel>
+                                </Button>
+
+                                <Button x:Name="CeremonySecondaryActionButton" Grid.Column="1" MinWidth="98" Padding="10,0"
+                                        Margin="10,0,0,0"
+                                        Style="{StaticResource UpdateSecondaryButtonStyle}"
+                                        Visibility="Collapsed"
+                                        Click="CeremonySecondaryActionButton_Click">
+                                    <TextBlock x:Name="CeremonySecondaryActionLabel" FontSize="13" VerticalAlignment="Center" />
+                                </Button>
+                            </Grid>
+
+                            <Button x:Name="CeremonyManualDownloadButton" Padding="4,0"
+                                    HorizontalAlignment="Left" VerticalAlignment="Center"
+                                    Style="{StaticResource UpdateGhostButtonStyle}"
+                                    Visibility="Collapsed"
+                                    Click="CeremonyManualDownloadButton_Click">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock x:Name="CeremonyManualDownloadLabel" FontSize="13" VerticalAlignment="Center" />
+                                    <ui:SymbolIcon Symbol="Open16" FontSize="11" Margin="5,0,0,0" VerticalAlignment="Center" />
+                                </StackPanel>
+                            </Button>
+                        </Grid>
+                    </Grid>
+                </Grid>
+            </Border>
+
+            <!-- Uniform 1px dry architectural hairline border -->
+            <Border x:Name="VesselHairlineBorder"
+                    CornerRadius="20"
+                    BorderThickness="1.0"
+                    Background="Transparent"
+                    IsHitTestVisible="False">
+                <Border.BorderBrush><SolidColorBrush Color="#190E0A07" /></Border.BorderBrush>
+            </Border>
+        </Grid>
+    </Grid>
+</windows:LayeredGlassWindow>

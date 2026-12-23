@@ -1,0 +1,32 @@
+{
+  "schemaVersion": 1,
+  "product": "melos",
+  "version": "2.0.20",
+  "mandatory": false,
+  "title": "Melos V2.0.20",
+  "changelog": [
+    "专注模式的多句歌词也能用星尘粒子了。正在唱的这一行由粒子聚成，前后几行保持清晰，方便跟唱。",
+    "按 A 打开「歌词氛围」，就能直接选择「歌词笔触」。切换背景时会保留手选的笔触，选「自动匹配」可恢复每个场景的推荐效果。",
+    "星尘更多地聚在歌词周围，画面边缘留出更多空间。其他 27 款背景也会随音乐强弱变化，副歌时更明显。"
+  ],
+  "releasePageUrl": "https://github.com/Yourkaikai/Melos/releases/tag/V2.0.20",
+  "packages": [
+    {
+      "url": "https://cnb.cool/Yourkaikai/Melos/-/releases/download/V2.0.20/Melos-Setup-V2.0.20.exe",
+      "size": 127780059,
+      "sha256": "2857d01fe7e06317869c731a1070d092457eff89af29b5634c07157fbee57570"
+    },
+    {
+      "url": "https://github.com/Yourkaikai/Melos/releases/download/V2.0.20/Melos-Setup-V2.0.20.exe",
+      "size": 127780059,
+      "sha256": "2857d01fe7e06317869c731a1070d092457eff89af29b5634c07157fbee57570"
+    }
+  ],
+  "downloads": {
+    "portableMirror": {
+      "url": "https://cnb.cool/Yourkaikai/Melos/-/releases/download/V2.0.20/Melos-V2.0.20-win-x64.zip",
+      "size": 152179259,
+      "sha256": "30435b07293d0ab520b153af7a092f5281a0cb8369cefaeeacaf78f18efd48b8"
+    }
+  }
+}

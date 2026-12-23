@@ -1,0 +1,17 @@
+{
+  "version": "V2.0.20",
+  "title": "Melos V2.0.20",
+  "installerFilename": "Melos-Setup-V2.0.20.exe",
+  "portableFilename": "Melos-V2.0.20-win-x64.zip",
+  "sourceFilename": "Melos-V2.0.20-source.zip",
+  "changelog": [
+    "专注模式的多句歌词也能用星尘粒子了。正在唱的这一行由粒子聚成，前后几行保持清晰，方便跟唱。",
+    "按 A 打开「歌词氛围」，就能直接选择「歌词笔触」。切换背景时会保留手选的笔触，选「自动匹配」可恢复每个场景的推荐效果。",
+    "星尘更多地聚在歌词周围，画面边缘留出更多空间。其他 27 款背景也会随音乐强弱变化，副歌时更明显。"
+  ],
+  "englishChangelog": [
+    "Stardust now works with multiline lyrics in Focus. Particles form the current line while the surrounding lines stay easy to read.",
+    "Press A in Focus to choose a lyric style straight from the atmosphere menu. Your choice stays in place when you switch backgrounds. Choose Auto to use the style recommended for each scene.",
+    "Stardust now gathers closer to the lyrics, leaving more space around the edges. The other 27 backgrounds respond more strongly to the music, especially during the chorus."
+  ]
+}

@@ -1,0 +1,903 @@
+//! Live Windows system tray (`Shell_NotifyIcon`) registration model and
+//! native context-menu dispatcher.
+//!
+//! The pure parts (the `SHELLTRAYDATA` parser, the in-memory icon table and
+//! the notification-icon callback protocol) compile in every build. The
+//! event-driven `Shell_TrayWnd` forwarding observer that feeds them lives in
+//! `spy`, which is compiled only for community/portable builds
+//! (`#[cfg(not(feature = "store"))]`). Microsoft Store builds therefore never
+//! register a fake `Shell_TrayWnd`, intercept `WM_COPYDATA`, relax UIPI or
+//! broadcast `TaskbarCreated`; [`snapshot`] is always empty there and the dock
+//! resolves tray menus through [`crate::explorer_tray`] (UI Automation).
+#![cfg(windows)]
+
+use std::collections::HashMap;
+use std::sync::{Mutex, PoisonError};
+
+use windows_sys::Win32::Foundation::{CloseHandle, ERROR_ACCESS_DENIED, GetLastError, HWND, POINT};
+use windows_sys::Win32::System::Threading::{
+    OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
+};
+use windows_sys::Win32::UI::WindowsAndMessaging::{
+    AllowSetForegroundWindow, GetWindowThreadProcessId, IsWindow, PostMessageW, WM_CONTEXTMENU,
+    WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MBUTTONDOWN, WM_MBUTTONUP, WM_RBUTTONDOWN,
+    WM_RBUTTONUP, WM_USER,
+};
+
+use crate::tray_host;
+
+#[cfg(not(feature = "store"))]
+mod spy;
+#[cfg(not(feature = "store"))]
+pub use spy::{
+    ReassertBudget, cached_snapshot, is_reassert_trigger, is_running, observed_pin_keys,
+    recovered_callback, snapshot, spy_needs_raise, start, stop, subscribe_updates,
+    taskbar_generation, unsubscribe_updates,
+};
+
+/// The Store build uses Explorer UI Automation instead of the observer.
+#[cfg(feature = "store")]
+mod store_api {
+    use super::LiveTrayIcon;
+
+    pub fn recovered_callback(
+        _pid: u32,
+        _path: &str,
+        _hwnd: usize,
+        _uid: Option<u32>,
+        _guid: Option<&str>,
+    ) -> Option<LiveTrayIcon> {
+        None
+    }
+
+    #[must_use]
+    pub fn snapshot() -> Vec<LiveTrayIcon> {
+        Vec::new()
+    }
+
+    #[must_use]
+    pub fn cached_snapshot() -> Vec<LiveTrayIcon> {
+        snapshot()
+    }
+
+    pub fn subscribe_updates(_hwnd: usize, _message: u32) {}
+
+    pub fn unsubscribe_updates(_hwnd: usize) {}
+
+    #[must_use]
+    pub fn observed_pin_keys() -> std::collections::HashSet<String> {
+        std::collections::HashSet::new()
+    }
+
+    #[must_use]
+    pub fn taskbar_generation() -> usize {
+        0
+    }
+
+    #[must_use]
+    pub fn is_running() -> bool {
+        false
+    }
+}
+
+#[cfg(feature = "store")]
+pub use store_api::*;
+
+/// Signature in `SHELLTRAYDATA.dwHz` sent by `shell32!Shell_NotifyIconW`.
+const SHELL_TRAY_SIGNATURE: u32 = 0x3475_3423;
+
+/// `Shell_NotifyIcon` message codes.
+pub const NIM_ADD: u32 = 0;
+pub const NIM_MODIFY: u32 = 1;
+pub const NIM_DELETE: u32 = 2;
+pub const NIM_SETVERSION: u32 = 4;
+
+/// `NOTIFYICONDATA.uFlags` bits.
+pub const NIF_MESSAGE: u32 = 0x0000_0001;
+pub const NIF_ICON: u32 = 0x0000_0002;
+pub const NIF_TIP: u32 = 0x0000_0004;
+pub const NIF_STATE: u32 = 0x0000_0008;
+pub const NIF_GUID: u32 = 0x0000_0020;
+
+/// `NOTIFYICONDATA.dwState` bit indicating a hidden notification icon.
+pub const NIS_HIDDEN: u32 = 0x0000_0001;
+
+/// Vista+ notification icon callback version (`NOTIFYICON_VERSION_4`).
+pub const NOTIFYICON_VERSION_4: u32 = 4;
+
+/// Minimum wire size for `SHELLTRAYDATA` header (8 bytes) + `NOTIFYICONDATA32W`
+/// fixed prefix (`cbSize`, `hWnd`, `uID`, `uFlags`, `uCallbackMessage`, `hIcon` = 24 bytes).
+const SHELL_TRAY_MIN_BYTES: usize = 8 + 24;
+
+/// Offsets inside `NOTIFYICONDATA32W` (after the 8-byte `SHELLTRAYDATA` header).
+const NID_OFFSET_CBSIZE: usize = 8;
+const NID_OFFSET_HWND: usize = 12;
+const NID_OFFSET_UID: usize = 16;
+const NID_OFFSET_FLAGS: usize = 20;
+const NID_OFFSET_CALLBACK: usize = 24;
+const NID_OFFSET_ICON: usize = 28;
+const NID_OFFSET_TIP: usize = 32;
+const NID_TIP_CHARS: usize = 128;
+const NID_OFFSET_STATE: usize = 288;
+const NID_OFFSET_STATE_MASK: usize = 292;
+const NID_OFFSET_VERSION: usize = 808;
+const NID_OFFSET_GUID: usize = 944;
+
+#[derive(Clone, Copy)]
+struct TrayPacketLayout {
+    hwnd: usize,
+    uid: usize,
+    flags: usize,
+    callback: usize,
+    icon: usize,
+    tip: usize,
+    state: usize,
+    state_mask: usize,
+    version: usize,
+    guid: usize,
+    wide_handles: bool,
+}
+
+const TRAY_PACKET_32: TrayPacketLayout = TrayPacketLayout {
+    hwnd: NID_OFFSET_HWND,
+    uid: NID_OFFSET_UID,
+    flags: NID_OFFSET_FLAGS,
+    callback: NID_OFFSET_CALLBACK,
+    icon: NID_OFFSET_ICON,
+    tip: NID_OFFSET_TIP,
+    state: NID_OFFSET_STATE,
+    state_mask: NID_OFFSET_STATE_MASK,
+    version: NID_OFFSET_VERSION,
+    guid: NID_OFFSET_GUID,
+    wide_handles: false,
+};
+
+// The native 64-bit structure aligns HWND and HICON to eight bytes.
+const TRAY_PACKET_64: TrayPacketLayout = TrayPacketLayout {
+    hwnd: 16,
+    uid: 24,
+    flags: 28,
+    callback: 32,
+    icon: 40,
+    tip: 48,
+    state: 304,
+    state_mask: 308,
+    version: 824,
+    guid: 960,
+    wide_handles: true,
+};
+
+/// Canonical key for a live system tray icon.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum LiveTrayKey {
+    /// Vista+ `NIF_GUID` icon identity (lowercase `D`-format UUID).
+    Guid(String),
+    /// Classic `(hWnd, uID)` icon identity.
+    HwndUid(usize, u32),
+}
+
+/// A live tray icon captured from `Shell_NotifyIconW`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LiveTrayIcon {
+    /// Owning window handle that receives tray callback messages.
+    pub hwnd: usize,
+    /// Application-assigned icon identifier (`NOTIFYICONDATA.uID`).
+    pub uid: u32,
+    /// Optional canonical `D`-format GUID (`NIF_GUID`).
+    pub guid: Option<String>,
+    /// Application callback message (`NOTIFYICONDATA.uCallbackMessage`).
+    pub callback_message: u32,
+    /// Current protocol version, or unknown if the registration predates the observer.
+    pub version: Option<u32>,
+    /// Current live tooltip text (may be transient status text).
+    pub tooltip: String,
+    /// The last image submitted by the application, including transparent frames.
+    pub image: Option<crate::icon_cache::RawIcon>,
+    /// Whether `NIS_HIDDEN` is set on the icon.
+    pub hidden: bool,
+    /// Owning process ID of `hwnd`.
+    pub pid: u32,
+    /// Full executable image path of `pid`.
+    pub exe_path: String,
+}
+
+impl LiveTrayIcon {
+    /// Canonical identity key for deduplication and updates.
+    #[must_use]
+    pub fn identity_key(&self) -> LiveTrayKey {
+        if let Some(guid) = self.guid.as_ref() {
+            LiveTrayKey::Guid(guid.clone())
+        } else {
+            LiveTrayKey::HwndUid(self.hwnd, self.uid)
+        }
+    }
+
+    /// Stable pin key compatible with `tray_host::pin_key`.
+    #[must_use]
+    pub fn pin_key(&self) -> String {
+        tray_host::pin_key(
+            self.guid.as_deref(),
+            (!self.exe_path.is_empty()).then_some(self.exe_path.as_str()),
+            Some(self.uid),
+        )
+    }
+}
+
+/// Parsed `SHELLTRAYDATA` packet from `WM_COPYDATA`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ParsedTrayEvent {
+    pub message: u32,
+    pub hwnd: usize,
+    pub uid: u32,
+    pub flags: u32,
+    pub callback_message: Option<u32>,
+    pub icon_handle: Option<usize>,
+    pub image: Option<crate::icon_cache::RawIcon>,
+    pub tooltip: Option<String>,
+    pub hidden: Option<bool>,
+    pub version: Option<u32>,
+    pub guid: Option<String>,
+}
+
+/// Whether a tray notification can carry new artwork. A `NIM_MODIFY` that
+/// repeats the `HICON` decoded last time cannot: the application's icon handle
+/// is unchanged, so the pixels behind it are the same ones already retained.
+fn tray_icon_may_have_changed(message: u32, handle: usize, last_decoded: Option<usize>) -> bool {
+    message != NIM_MODIFY || last_decoded != Some(handle)
+}
+
+/// Outcome of sending a native tray context menu trigger.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TrayContextMenuResult {
+    /// Callback message(s) were delivered to the verified tray owner HWND
+    /// (async apps such as Steam/CEF or Electron may display their popup menu
+    /// after IPC/JS dispatch, so callers must not open a second fallback menu).
+    Posted,
+    /// Blocked by UIPI (`ERROR_ACCESS_DENIED`, e.g. elevated target process).
+    AccessDenied,
+    /// Owner HWND is invalid, recycled, or registered without `NIF_MESSAGE`.
+    Unavailable,
+}
+
+fn read_u32_le(bytes: &[u8], offset: usize) -> Option<u32> {
+    let slice = bytes.get(offset..offset + 4)?;
+    Some(u32::from_le_bytes([slice[0], slice[1], slice[2], slice[3]]))
+}
+
+fn packet_layout(bytes: &[u8], size: usize) -> Option<TrayPacketLayout> {
+    match size {
+        168 | 968 | 976 => Some(TRAY_PACKET_64),
+        152 | 936 | 956 => Some(TRAY_PACKET_32),
+        // The 64-bit V2 and 32-bit V3 sizes overlap. The 64-bit layout
+        // inserts padding before HWND, whose high word is zero or sign-extended.
+        952 if read_u32_le(bytes, 12) == Some(0)
+            && read_u32_le(bytes, 16).is_some_and(|low| low != 0)
+            && read_u32_le(bytes, 20).is_some_and(|high| high == 0 || high == u32::MAX) =>
+        {
+            Some(TRAY_PACKET_64)
+        }
+        952 => Some(TRAY_PACKET_32),
+        _ => None,
+    }
+}
+
+fn read_packet_handle(bytes: &[u8], offset: usize, wide_handles: bool) -> Option<usize> {
+    if wide_handles {
+        let slice = bytes.get(offset..offset + 8)?;
+        let raw = u64::from_le_bytes(slice.try_into().ok()?);
+        usize::try_from(raw).ok()
+    } else {
+        // Win32 handles are sign-extended across the WOW64 boundary.
+        Some(read_u32_le(bytes, offset)? as i32 as isize as usize)
+    }
+}
+
+fn read_u16_le(bytes: &[u8], offset: usize) -> Option<u16> {
+    let slice = bytes.get(offset..offset + 2)?;
+    Some(u16::from_le_bytes([slice[0], slice[1]]))
+}
+
+fn read_utf16_z(bytes: &[u8], offset: usize, max_units: usize) -> Option<String> {
+    let available_bytes = bytes.len().checked_sub(offset)?;
+    let units_count = (available_bytes / 2).min(max_units);
+    if units_count == 0 {
+        return None;
+    }
+    let mut units = Vec::with_capacity(units_count);
+    for i in 0..units_count {
+        let u = read_u16_le(bytes, offset + i * 2)?;
+        if u == 0 {
+            break;
+        }
+        units.push(u);
+    }
+    Some(String::from_utf16_lossy(&units))
+}
+
+fn format_guid_bytes(bytes: &[u8]) -> Option<String> {
+    if bytes.len() < 16 {
+        return None;
+    }
+    if bytes[..16].iter().all(|&b| b == 0) {
+        return None;
+    }
+    let d1 = u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]);
+    let d2 = u16::from_le_bytes([bytes[4], bytes[5]]);
+    let d3 = u16::from_le_bytes([bytes[6], bytes[7]]);
+    Some(format!(
+        "{d1:08x}-{d2:04x}-{d3:04x}-{:02x}{:02x}-{:02x}{:02x}{:02x}{:02x}{:02x}{:02x}",
+        bytes[8], bytes[9], bytes[10], bytes[11], bytes[12], bytes[13], bytes[14], bytes[15]
+    ))
+}
+
+/// Parses the 32-bit and 64-bit layouts of the `SHELLTRAYDATA` notification
+/// packet. The declared structure must fit in the received buffer.
+#[must_use]
+pub fn parse_shell_tray_data(bytes: &[u8]) -> Option<ParsedTrayEvent> {
+    if bytes.len() < SHELL_TRAY_MIN_BYTES {
+        return None;
+    }
+    let signature = read_u32_le(bytes, 0)?;
+    if signature != SHELL_TRAY_SIGNATURE {
+        return None;
+    }
+    let message = read_u32_le(bytes, 4)?;
+    let nid_cb_size = read_u32_le(bytes, NID_OFFSET_CBSIZE)? as usize;
+    let payload_end = 8usize.checked_add(nid_cb_size)?;
+    if payload_end > bytes.len() || payload_end < SHELL_TRAY_MIN_BYTES {
+        return None;
+    }
+    let bounded = &bytes[..payload_end];
+    let layout = packet_layout(bounded, nid_cb_size)?;
+
+    let hwnd_raw = read_packet_handle(bounded, layout.hwnd, layout.wide_handles)?;
+    let uid = read_u32_le(bounded, layout.uid)?;
+    let flags = read_u32_le(bounded, layout.flags)?;
+
+    let callback_message = if flags & NIF_MESSAGE != 0 {
+        read_u32_le(bounded, layout.callback).filter(|&m| m != 0)
+    } else {
+        None
+    };
+
+    let tooltip = if flags & NIF_TIP != 0 && bounded.len() > layout.tip {
+        read_utf16_z(bounded, layout.tip, NID_TIP_CHARS).map(|t| t.trim().to_owned())
+    } else {
+        None
+    };
+
+    let hidden = if flags & NIF_STATE != 0 && bounded.len() >= layout.state_mask + 4 {
+        let state = read_u32_le(bounded, layout.state)?;
+        let mask = read_u32_le(bounded, layout.state_mask)?;
+        (mask & NIS_HIDDEN != 0).then_some(state & NIS_HIDDEN != 0)
+    } else {
+        None
+    };
+
+    let version = if message == NIM_SETVERSION && bounded.len() >= layout.version + 4 {
+        read_u32_le(bounded, layout.version)
+    } else {
+        None
+    };
+
+    let guid = if flags & NIF_GUID != 0 && bounded.len() >= layout.guid + 16 {
+        format_guid_bytes(&bounded[layout.guid..layout.guid + 16])
+    } else {
+        None
+    };
+
+    let icon_handle = if flags & NIF_ICON != 0 && matches!(message, NIM_ADD | NIM_MODIFY) {
+        read_packet_handle(bounded, layout.icon, layout.wide_handles)
+    } else {
+        None
+    };
+
+    Some(ParsedTrayEvent {
+        message,
+        hwnd: hwnd_raw,
+        uid,
+        flags,
+        callback_message,
+        icon_handle,
+        image: None,
+        tooltip,
+        hidden,
+        version,
+        guid,
+    })
+}
+
+/// Upper bound on tracked live tray icons. Real notification areas stay far
+/// below this; the cap only stops orphaned registrations (apps that died
+/// without `NIM_DELETE`) from growing the table without limit.
+pub const MAX_LIVE_TRAY_ICONS: usize = 128;
+
+/// Pure in-memory table of live notification icons.
+#[derive(Default, Debug)]
+pub struct LiveTrayStore {
+    icons: HashMap<LiveTrayKey, LiveTrayIcon>,
+    observed: std::collections::HashSet<String>,
+}
+
+impl LiveTrayStore {
+    /// Applies a `Shell_NotifyIcon` event to the store.
+    ///
+    /// - `NIM_ADD` / `NIM_MODIFY`: upserts the icon in-place without duplicating
+    ///   entries when tooltip, icon, or state changes.
+    /// - `NIM_DELETE`: removes any matching entry by GUID or `(hwnd, uid)`.
+    /// - `NIM_SETVERSION`: updates the protocol version of an existing icon.
+    pub fn apply(&mut self, event: ParsedTrayEvent, pid: u32, exe_path: String) {
+        let key = if let Some(ref guid) = event.guid {
+            LiveTrayKey::Guid(guid.clone())
+        } else {
+            LiveTrayKey::HwndUid(event.hwnd, event.uid)
+        };
+
+        if matches!(event.message, NIM_ADD | NIM_MODIFY | NIM_DELETE) {
+            if !exe_path.is_empty() {
+                self.observed
+                    .insert(tray_host::pin_key(None, Some(&exe_path), None));
+                self.observed
+                    .insert(tray_host::pin_key(None, Some(&exe_path), Some(event.uid)));
+            }
+            if let Some(guid) = event.guid.as_deref() {
+                self.observed
+                    .insert(tray_host::pin_key(Some(guid), None, None));
+            }
+        }
+
+        match event.message {
+            NIM_DELETE if self.icons.remove(&key).is_none() => {
+                // Fallback: an icon may be deleted by GUID after being added
+                // with (hwnd, uid) or vice versa.
+                self.icons.retain(|_, icon| {
+                    let same_guid = event
+                        .guid
+                        .as_ref()
+                        .is_some_and(|g| icon.guid.as_ref() == Some(g));
+                    let same_hwnd_uid =
+                        event.hwnd != 0 && icon.hwnd == event.hwnd && icon.uid == event.uid;
+                    !(same_guid || same_hwnd_uid)
+                });
+            }
+            NIM_DELETE => {}
+            NIM_SETVERSION => {
+                if let Some(version) = event.version {
+                    if let Some(icon) = self.icons.get_mut(&key) {
+                        icon.version = Some(version);
+                    } else if event.hwnd != 0 {
+                        for icon in self.icons.values_mut() {
+                            if icon.hwnd == event.hwnd && icon.uid == event.uid {
+                                icon.version = Some(version);
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+            NIM_ADD | NIM_MODIFY => {
+                if event.hwnd == 0 && event.guid.is_none() {
+                    return;
+                }
+                // If an icon was previously tracked under `(hwnd, uid)` and now
+                // carries a GUID, migrate it cleanly rather than duplicating it.
+                if let Some(ref guid) = event.guid
+                    && !self.icons.contains_key(&key)
+                    && event.hwnd != 0
+                    && let Some(mut old) = self
+                        .icons
+                        .remove(&LiveTrayKey::HwndUid(event.hwnd, event.uid))
+                {
+                    old.guid = Some(guid.clone());
+                    self.icons.insert(key.clone(), old);
+                }
+
+                // Bound the table: at the cap, evict a hidden (orphan-prone)
+                // entry if one exists, otherwise refuse the new registration
+                // rather than evicting a live visible icon for it.
+                if !self.icons.contains_key(&key) && self.icons.len() >= MAX_LIVE_TRAY_ICONS {
+                    let evictable = self
+                        .icons
+                        .iter()
+                        .find(|(_, icon)| icon.hidden)
+                        .map(|(existing_key, _)| existing_key.clone());
+                    match evictable {
+                        Some(existing_key) => {
+                            self.icons.remove(&existing_key);
+                        }
+                        None => return,
+                    }
+                }
+                let entry = self.icons.entry(key).or_insert_with(|| LiveTrayIcon {
+                    hwnd: event.hwnd,
+                    uid: event.uid,
+                    guid: event.guid.clone(),
+                    callback_message: 0,
+                    version: None,
+                    tooltip: String::new(),
+                    image: None,
+                    hidden: false,
+                    pid,
+                    exe_path: exe_path.clone(),
+                });
+                // NIM_SETVERSION applies to the current registration. An add
+                // starts with the legacy default until its new version arrives.
+                if event.message == NIM_ADD {
+                    entry.version = Some(0);
+                    entry.callback_message = 0;
+                    entry.image = None;
+                    entry.tooltip.clear();
+                    entry.hidden = false;
+                }
+
+                if event.hwnd != 0 {
+                    entry.hwnd = event.hwnd;
+                }
+                if event.uid != 0 || entry.uid == 0 {
+                    entry.uid = event.uid;
+                }
+                if let Some(guid) = event.guid {
+                    entry.guid = Some(guid);
+                }
+                if let Some(cb) = event.callback_message {
+                    entry.callback_message = cb;
+                }
+                if let Some(image) = event.image
+                    && entry.image.as_ref() != Some(&image)
+                {
+                    entry.image = Some(image);
+                }
+                if let Some(tip) = event.tooltip {
+                    entry.tooltip = tip;
+                }
+                if let Some(hidden) = event.hidden {
+                    entry.hidden = hidden;
+                }
+                if pid != 0 {
+                    entry.pid = pid;
+                }
+                if !exe_path.is_empty() {
+                    entry.exe_path = exe_path;
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// Copies the identity of every tracked icon so liveness validation can
+    /// run without holding the store lock.
+    pub(crate) fn validation_candidates(&self) -> Vec<TrayValidationCandidate> {
+        self.icons
+            .iter()
+            .map(|(key, icon)| TrayValidationCandidate {
+                key: key.clone(),
+                hwnd: icon.hwnd,
+                pid: icon.pid,
+                exe_path: icon.exe_path.clone(),
+            })
+            .collect()
+    }
+
+    /// Drops entries that failed an out-of-lock validation. An entry whose
+    /// identity changed since the check (a recycled handle re-registered with
+    /// a new owner) is kept and validated again on the next round.
+    pub(crate) fn prune_failed(&mut self, failed: &[TrayValidationCandidate]) {
+        for candidate in failed {
+            if self
+                .icons
+                .get(&candidate.key)
+                .is_some_and(|icon| candidate.matches(icon))
+            {
+                self.icons.remove(&candidate.key);
+            }
+        }
+    }
+
+    /// Clears all entries (used when Explorer restarts and re-emits `TaskbarCreated`).
+    pub fn clear(&mut self) {
+        self.icons.clear();
+        self.observed.clear();
+    }
+
+    #[must_use]
+    pub fn observed_pin_keys(&self) -> std::collections::HashSet<String> {
+        self.observed.clone()
+    }
+
+    /// Returns all currently visible (non-`NIS_HIDDEN`) live tray icons.
+    #[must_use]
+    pub fn visible_icons(&self) -> Vec<LiveTrayIcon> {
+        self.icons
+            .values()
+            .filter(|icon| !icon.hidden && icon.hwnd != 0)
+            .cloned()
+            .collect()
+    }
+}
+
+/// Packs physical screen coordinates into a `NOTIFYICON_VERSION_4` `wParam`
+/// (`MAKEWPARAM(x, y)`), preserving signed coordinates for multi-monitor setups.
+#[must_use]
+pub fn pack_point_wparam(point: POINT) -> usize {
+    let x = usize::from(point.x as i16 as u16);
+    let y = usize::from(point.y as i16 as u16);
+    (y << 16) | x
+}
+
+/// Packs `(event, uid)` into a `NOTIFYICON_VERSION_4` `lParam`
+/// (`MAKELPARAM(event, uid)`).
+#[must_use]
+pub fn pack_v4_lparam(event: u32, uid: u32) -> isize {
+    let low = usize::from((event & 0xFFFF) as u16);
+    let high = usize::from((uid & 0xFFFF) as u16);
+    ((high << 16) | low) as isize
+}
+
+/// Builds the primary mouse activation callback sequence for a tray icon.
+#[must_use]
+pub fn primary_activation_messages(
+    uid: u32,
+    version: u32,
+    point: POINT,
+    double_click: bool,
+) -> Vec<(usize, isize)> {
+    let down = if double_click {
+        WM_LBUTTONDBLCLK
+    } else {
+        WM_LBUTTONDOWN
+    };
+    if version >= NOTIFYICON_VERSION_4 {
+        let wp = pack_point_wparam(point);
+        // Explorer delivers all three events for both click releases.
+        // Some clients listen only to the mouse events, others to NIN_SELECT.
+        vec![
+            (wp, pack_v4_lparam(down, uid)),
+            (wp, pack_v4_lparam(WM_LBUTTONUP, uid)),
+            (wp, pack_v4_lparam(WM_USER, uid)), // NIN_SELECT
+        ]
+    } else {
+        vec![
+            (uid as usize, down as isize),
+            (uid as usize, WM_LBUTTONUP as isize),
+        ]
+    }
+}
+
+/// Builds the exact `(wParam, lParam)` sequence Explorer delivers for a
+/// right-click on a notification icon according to its protocol version.
+///
+/// - Legacy (`version < 4`): `wParam = uID`, `lParam = WM_RBUTTONDOWN` then
+///   `WM_RBUTTONUP`.
+/// - Modern (`NOTIFYICON_VERSION_4`, `version >= 4`): `wParam = MAKEWPARAM(x, y)`,
+///   `lParam = MAKELPARAM(event, uID)` for `WM_RBUTTONDOWN`, `WM_RBUTTONUP`,
+///   and `WM_CONTEXTMENU`, in that order — the sequence Explorer delivers.
+///   Apps key their tray menu on different events (Qt-family apps such as
+///   Wallpaper Engine react to `WM_CONTEXTMENU`, others to `WM_RBUTTONUP`),
+///   so sending only a subset leaves some apps' menus silently unopened
+///   even though every `PostMessageW` succeeds.
+#[must_use]
+pub fn context_menu_messages(uid: u32, version: u32, click_point: POINT) -> Vec<(usize, isize)> {
+    if version >= NOTIFYICON_VERSION_4 {
+        let wp = pack_point_wparam(click_point);
+        vec![
+            (wp, pack_v4_lparam(WM_RBUTTONDOWN, uid)),
+            (wp, pack_v4_lparam(WM_RBUTTONUP, uid)),
+            (wp, pack_v4_lparam(WM_CONTEXTMENU, uid)),
+        ]
+    } else {
+        vec![
+            (uid as usize, WM_RBUTTONDOWN as isize),
+            (uid as usize, WM_RBUTTONUP as isize),
+        ]
+    }
+}
+
+pub(crate) fn process_image_path(pid: u32) -> String {
+    if pid == 0 {
+        return String::new();
+    }
+    // SAFETY: `OpenProcess` with `PROCESS_QUERY_LIMITED_INFORMATION` is read-only
+    // and the handle is closed immediately on every path.
+    unsafe {
+        let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        if handle.is_null() {
+            return String::new();
+        }
+        let mut buf = [0u16; 1024];
+        let mut len = buf.len() as u32;
+        let ok = QueryFullProcessImageNameW(handle, 0, buf.as_mut_ptr(), &raw mut len);
+        CloseHandle(handle);
+        if ok != 0 && len > 0 {
+            String::from_utf16_lossy(&buf[..len as usize])
+        } else {
+            String::new()
+        }
+    }
+}
+
+fn is_live_icon_valid(icon: &LiveTrayIcon) -> bool {
+    is_live_window_valid(icon.hwnd, icon.pid, &icon.exe_path)
+}
+
+fn is_live_window_valid(hwnd_raw: usize, pid: u32, exe_path: &str) -> bool {
+    if hwnd_raw == 0 {
+        return false;
+    }
+    let hwnd = hwnd_raw as HWND;
+    // SAFETY: `IsWindow` and `GetWindowThreadProcessId` validate the handle safely.
+    let alive = unsafe { IsWindow(hwnd) != 0 };
+    if !alive {
+        return false;
+    }
+    let mut current_pid = 0u32;
+    // SAFETY: `hwnd` was just validated with `IsWindow`.
+    unsafe { GetWindowThreadProcessId(hwnd, &raw mut current_pid) };
+    if current_pid == 0 || current_pid == std::process::id() {
+        return false;
+    }
+    if pid != 0 && current_pid != pid {
+        return false;
+    }
+    if !exe_path.is_empty() {
+        let current_path = process_image_path(current_pid);
+        if !current_path.is_empty() && !current_path.eq_ignore_ascii_case(exe_path) {
+            return false;
+        }
+    }
+    true
+}
+
+/// Identity of one stored live tray icon, copied out so the Win32 liveness
+/// probes can run without the store lock. Liveness is a function of exactly
+/// these fields, so a concurrent tooltip/state update must not keep a dead
+/// registration alive.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct TrayValidationCandidate {
+    key: LiveTrayKey,
+    hwnd: usize,
+    pid: u32,
+    exe_path: String,
+}
+
+impl TrayValidationCandidate {
+    /// Runs the Win32 liveness checks; never call it with the store locked.
+    pub(crate) fn is_valid(&self) -> bool {
+        is_live_window_valid(self.hwnd, self.pid, &self.exe_path)
+    }
+
+    /// Whether the stored icon still has the identity this candidate checked.
+    fn matches(&self, icon: &LiveTrayIcon) -> bool {
+        self.hwnd == icon.hwnd && self.pid == icon.pid && self.exe_path == icon.exe_path
+    }
+}
+
+/// Validates the stored icons outside the store lock, prunes the failed ones
+/// and returns the visible icons. The lock is only held to copy the
+/// validation identities and to drop entries that are still unchanged and
+/// failed, so the Win32 probes never block registrations or other readers.
+pub(crate) fn validated_visible_icons(
+    store: &Mutex<LiveTrayStore>,
+    is_valid: impl Fn(&TrayValidationCandidate) -> bool,
+) -> Vec<LiveTrayIcon> {
+    let candidates = store
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .validation_candidates();
+    let failed: Vec<TrayValidationCandidate> = candidates
+        .into_iter()
+        .filter(|candidate| !is_valid(candidate))
+        .collect();
+    let mut guard = store.lock().unwrap_or_else(PoisonError::into_inner);
+    guard.prune_failed(&failed);
+    guard.visible_icons()
+}
+
+/// Delivers a native Windows notification-icon right-click to `icon`'s owner
+/// `HWND` using its exact `uID`, `uCallbackMessage`, and protocol `version`.
+pub fn post_tray_context_menu(icon: &LiveTrayIcon, click_point: POINT) -> TrayContextMenuResult {
+    let Some(version) = icon.version else {
+        return TrayContextMenuResult::Unavailable;
+    };
+    post_tray_messages(icon, context_menu_messages(icon.uid, version, click_point))
+}
+
+/// Delivers a primary activation to a verified notification icon owner.
+pub fn post_tray_primary_activation(
+    icon: &LiveTrayIcon,
+    point: POINT,
+    double_click: bool,
+) -> TrayContextMenuResult {
+    let Some(version) = icon.version else {
+        return TrayContextMenuResult::Unavailable;
+    };
+    post_tray_messages(
+        icon,
+        primary_activation_messages(icon.uid, version, point, double_click),
+    )
+}
+
+/// Keyboard selection uses NIN_KEYSELECT with the registered protocol.
+pub fn post_tray_keyboard_activation(icon: &LiveTrayIcon, point: POINT) -> TrayContextMenuResult {
+    let Some(version) = icon.version else {
+        return TrayContextMenuResult::Unavailable;
+    };
+    let messages = if version >= NOTIFYICON_VERSION_4 {
+        vec![(
+            pack_point_wparam(point),
+            pack_v4_lparam(WM_USER + 1, icon.uid),
+        )]
+    } else if version >= 3 {
+        vec![(icon.uid as usize, (WM_USER + 1) as isize)]
+    } else {
+        primary_activation_messages(icon.uid, version, point, false)
+    };
+    post_tray_messages(icon, messages)
+}
+
+/// Deliver a middle-click without invoking any window-management action.
+pub fn post_tray_middle_click(icon: &LiveTrayIcon, point: POINT) -> TrayContextMenuResult {
+    let Some(version) = icon.version else {
+        return TrayContextMenuResult::Unavailable;
+    };
+    let messages = [WM_MBUTTONDOWN, WM_MBUTTONUP]
+        .into_iter()
+        .map(|event| {
+            if version >= NOTIFYICON_VERSION_4 {
+                (pack_point_wparam(point), pack_v4_lparam(event, icon.uid))
+            } else {
+                (icon.uid as usize, event as isize)
+            }
+        })
+        .collect();
+    post_tray_messages(icon, messages)
+}
+
+fn post_tray_messages(icon: &LiveTrayIcon, messages: Vec<(usize, isize)>) -> TrayContextMenuResult {
+    if icon.hidden || icon.callback_message == 0 || !is_live_icon_valid(icon) {
+        return TrayContextMenuResult::Unavailable;
+    }
+    let hwnd = icon.hwnd as HWND;
+    let mut pid = 0u32;
+    // SAFETY: `hwnd` was just validated by `is_live_icon_valid`.
+    let target_thread = unsafe { GetWindowThreadProcessId(hwnd, &raw mut pid) };
+    if pid == 0 || target_thread == 0 || (icon.pid != 0 && pid != icon.pid) {
+        return TrayContextMenuResult::Unavailable;
+    }
+
+    // Grant foreground rights before posting so the app's `SetForegroundWindow`
+    // + `TrackPopupMenu` (or async custom popup) succeeds cleanly.
+    // SAFETY: granting foreground permission to the verified owning process.
+    unsafe {
+        AllowSetForegroundWindow(pid);
+    }
+
+    let mut any_posted = false;
+    for (wparam, lparam) in messages {
+        // SAFETY: posting the app's own registered callback message to its
+        // verified tray owner HWND.
+        let ok = unsafe { PostMessageW(hwnd, icon.callback_message, wparam, lparam) };
+        if ok != 0 {
+            any_posted = true;
+        } else {
+            // SAFETY: `GetLastError` reads the calling thread's last error code.
+            let err = unsafe { GetLastError() };
+            if err == ERROR_ACCESS_DENIED {
+                // A delivered prefix already belongs to this gesture.
+                return if any_posted {
+                    TrayContextMenuResult::Posted
+                } else {
+                    TrayContextMenuResult::AccessDenied
+                };
+            }
+        }
+    }
+    if any_posted {
+        TrayContextMenuResult::Posted
+    } else {
+        TrayContextMenuResult::Unavailable
+    }
+}
+
+#[cfg(test)]
+#[path = "../tests/unit/live_tray_tests.rs"]
+mod tests;

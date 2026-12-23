@@ -1,0 +1,522 @@
+// Taskbar docking engine, ported from FluentFlyout
+// (https://github.com/ManualDinosaur/FluentFlyout, GPL-3.0-or-later).
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Windows.Threading;
+using AFMediaBar.Classes.Utils;
+using static AFMediaBar.Classes.Interop.NativeMethods;
+
+namespace AFMediaBar.Classes.Services;
+
+/// <summary>
+/// 让本进程独立窗口跟随指定显示器的任务栏，只让胶囊区域接收输入。
+/// Tracks a monitor's taskbar with a process-local popup and a bounded input region.
+///
+/// ⚠️ 注意 Note:
+/// 此服务移植自 FluentFlyout (GPL-3.0-or-later)，包含复杂的 Win32 API 调用和多监视器处理。
+/// This service is ported from FluentFlyout (GPL-3.0-or-later), contains complex Win32 API calls and multi-monitor handling.
+/// </summary>
+public class TaskbarDockService : ITaskbarDockService
+{
+    // Even one shell-owned or reparented window would join Explorer's input queue
+    // to every surface on our dispatcher. The tray is only a reference for placement.
+    private const uint WM_NULL = 0x0000;
+    private const uint SMTO_BLOCK = 0x0001;
+    private const uint SMTO_ABORTIFHUNG = 0x0002;
+    private const int WS_EX_NOPARENTNOTIFY = 0x00000004;
+    private const uint GW_OWNER = 4;
+    private const int ToolWindow = 0x80; // WS_EX_TOOLWINDOW
+    private const int Topmost = 0x08; // WS_EX_TOPMOST
+
+    [DllImport("user32.dll", EntryPoint = "SetWindowPos", ExactSpelling = true, SetLastError = true)]
+    private static extern bool PositionPopup(nint window, nint after, int x, int y, int width, int height, uint flags);
+
+    private const uint PopupPositionFlags = SWP_NOACTIVATE | 0x0200; // SWP_NOOWNERZORDER
+
+    // Follow the tray's actual Z order, including when Explorer yields to a fullscreen
+    // application. Do not pin the capsule above Start, flyouts or other topmost windows.
+    internal static bool AlignIndependent(DockBinding binding, RECT area, bool move)
+    {
+        const uint previous = 3; // GW_HWNDPREV
+        if (!binding.IsCurrent || !IsWindowVisible(binding.Tray) ||
+            (move && (area.Right <= area.Left || area.Bottom <= area.Top)))
+            return false;
+        var after = GetWindow(binding.Tray, previous);
+        bool top = (GetWindowLong(binding.Tray, GWL_EXSTYLE) & Topmost) != 0;
+        bool wasTop = (GetWindowLong(binding.Child, GWL_EXSTYLE) & Topmost) != 0;
+        bool aligned = after == binding.Child && top == wasTop;
+        if (aligned && !move)
+            return true;
+        if (after == 0 || after == binding.Child || (!top && (GetWindowLong(after, GWL_EXSTYLE) & Topmost) != 0))
+            after = top ? -1 : wasTop ? -2 : 0; // HWND_TOPMOST / HWND_NOTOPMOST / HWND_TOP
+        if (PositionPopup(binding.Child, after, area.Left, area.Top, area.Right - area.Left, area.Bottom - area.Top,
+            PopupPositionFlags | (aligned ? SWP_NOZORDER : 0) | (move ? 0 : SWP_NOMOVE | SWP_NOSIZE)))
+            return true;
+
+        return TryPositionWithoutNeighbor(binding, area, move, after, Marshal.GetLastPInvokeError());
+    }
+
+    // BUG-685: a foreign predecessor can deny SetWindowPos or disappear between the two calls.
+    // The shell's next ordinary order check can retry. Never promote over a game or a flyout here.
+    internal static bool TryPositionWithoutNeighbor(DockBinding binding, RECT area, bool move, nint after, int error)
+    {
+        const int accessDenied = 5, invalidWindowHandle = 1400;
+        if (error is not (accessDenied or invalidWindowHandle) || after == 0 || after == -1 || after == -2 ||
+            after == binding.Child || after == binding.Tray || !binding.IsCurrent || !IsWindowVisible(binding.Tray) ||
+            (move && (area.Right <= area.Left || area.Bottom <= area.Top)))
+            return false;
+
+        // If Explorer has already yielded its topmost band, the capsule must yield as well.
+        bool demote = (GetWindowLong(binding.Child, GWL_EXSTYLE) & Topmost) != 0 &&
+                      (GetWindowLong(binding.Tray, GWL_EXSTYLE) & Topmost) == 0;
+        if (!move && !demote) return true;
+        return PositionPopup(binding.Child, demote ? -2 : 0, area.Left, area.Top,
+            area.Right - area.Left, area.Bottom - area.Top,
+            PopupPositionFlags | (demote ? 0 : SWP_NOZORDER) | (move ? 0 : SWP_NOMOVE | SWP_NOSIZE)) &&
+            binding.IsCurrent && IsWindowVisible(binding.Tray);
+    }
+
+    private readonly IDisplayMonitorService _displayMonitorService;
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool IsWindow(IntPtr hWnd);
+
+    [DllImport("user32.dll", ExactSpelling = true)]
+    private static extern IntPtr GetWindow(IntPtr hWnd, uint command);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool InvalidateRect(IntPtr hWnd, IntPtr lpRect, [MarshalAs(UnmanagedType.Bool)] bool bErase);
+
+    [DllImport("user32.dll", EntryPoint = "SendMessageTimeoutW", SetLastError = true)]
+    private static extern IntPtr SendMessageTimeout(
+        IntPtr hWnd,
+        uint msg,
+        UIntPtr wParam,
+        IntPtr lParam,
+        uint flags,
+        uint timeout,
+        out UIntPtr result);
+
+    internal static bool IsTargetWindowResponsive(IntPtr handle) =>
+        handle != IntPtr.Zero &&
+        IsWindow(handle) &&
+        SendMessageTimeout(
+            handle,
+            WM_NULL,
+            UIntPtr.Zero,
+            IntPtr.Zero,
+            SMTO_ABORTIFHUNG | SMTO_BLOCK,
+            TaskbarRecoveryPolicy.ExplorerResponsiveTimeoutMs,
+            out _) != IntPtr.Zero;
+
+    /// <summary>创建使用共享显示器目录的任务栏停靠服务。 / Creates a taskbar docking service using the shared display catalog.</summary>
+    public TaskbarDockService(IDisplayMonitorService displayMonitorService)
+    {
+        _displayMonitorService = displayMonitorService;
+    }
+
+    /// <summary>
+    /// 获取选定监视器上的任务栏句柄（主任务栏或副任务栏）。
+    /// Get taskbar handle on selected monitor (main or secondary taskbar).
+    ///
+    /// 算法 Algorithm:
+    /// 1. 获取监视器列表，按设备标识匹配并应用回退
+    ///    Get the monitor list, match by device identifier, and apply fallback
+    /// 2. 检查主任务栏是否在目标监视器上
+    ///    Check if main taskbar is on target monitor
+    /// 3. 单监视器：直接返回主任务栏
+    ///    Single monitor: return main taskbar directly
+    /// 4. 双监视器：查找 Shell_SecondaryTrayWnd
+    ///    Dual monitor: find Shell_SecondaryTrayWnd
+    /// 5. 多监视器：枚举所有窗口查找匹配的副任务栏
+    ///    Multi-monitor: enumerate all windows to find matching secondary taskbar
+    /// </summary>
+    public IntPtr GetSelectedTaskbarHandle(string? selectedMonitorDeviceId, out bool isMainTaskbarSelected)
+    {
+        var monitors = _displayMonitorService.GetMonitors();
+        var selectedMonitor = DisplayTargetPolicy.ResolveFixed(monitors, selectedMonitorDeviceId);
+        isMainTaskbarSelected = true;
+
+        // 优先对接正在运行的 OpenTaskbar 宿主槽位；未运行时无感回退 Explorer 任务栏。
+        // Prefer an active OpenTaskbar host slot when running; fall back seamlessly to Explorer otherwise.
+        if (OpenTaskbarHostBridge.TryGetSlotForMonitor(selectedMonitorDeviceId, monitors, out var otSlot))
+        {
+            isMainTaskbarSelected = otSlot.IsPrimaryOrFirst;
+            return otSlot.DockHwnd;
+        }
+
+        // 获取主任务栏并检查是否在选定的监视器上
+        // Get the main taskbar and check if it is on the selected monitor.
+        var mainHwnd = FindWindow("Shell_TrayWnd", null);
+        if (selectedMonitor is null)
+            return mainHwnd;
+
+        bool Matches(IntPtr hwnd, bool main)
+        {
+            var owner = TryGetTaskbarRect(hwnd, out var rect)
+                ? TaskbarMonitorPolicy.ResolveOwner(monitors, rect, main)
+                : null;
+            return string.Equals(owner?.DeviceId ?? MonitorUtil.GetMonitor(hwnd).deviceId,
+                selectedMonitor.DeviceId, StringComparison.OrdinalIgnoreCase);
+        }
+
+        if (monitors.Count == 1 || mainHwnd != IntPtr.Zero && Matches(mainHwnd, true))
+            return mainHwnd;
+
+        isMainTaskbarSelected = false;
+        if (monitors.Count == 2)
+        {
+            var hwnd = FindWindow("Shell_SecondaryTrayWnd", null);
+            if (hwnd != IntPtr.Zero && Matches(hwnd, false))
+                return hwnd;
+
+            isMainTaskbarSelected = true;
+            return mainHwnd;
+        }
+
+        // 多于两个监视器：枚举所有窗口以查找属于选定监视器的 Shell_SecondaryTrayWnd
+        // More than two monitors: enumerate all windows to find the Shell_SecondaryTrayWnd
+        // that belongs to the selected monitor.
+
+        IntPtr secondHwnd = IntPtr.Zero;
+        StringBuilder className = new(256); // 256 是最大类名长度 256 is the maximum class name length
+        IntPtr CheckWindowClass(IntPtr wnd)
+        {
+            GetClassName(wnd, className, className.Capacity);
+            if (className.ToString() == "Shell_SecondaryTrayWnd" && Matches(wnd, false))
+            {
+                return wnd;
+            }
+            return IntPtr.Zero;
+        }
+
+        // 在主任务栏线程中创建的窗口是常见情况且查找速度很快
+        // Windows created in the main taskbar's thread are the common case and very fast to find.
+        // 在罕见情况下 Shell_TrayWnd 和 Shell_SecondaryTrayWnd 位于不同线程
+        // In rare cases Shell_TrayWnd and Shell_SecondaryTrayWnd live on different threads.
+        if (mainHwnd != IntPtr.Zero)
+        {
+            uint threadId = GetWindowThreadProcessId(mainHwnd, IntPtr.Zero);
+            EnumThreadWindows(threadId, (wnd, param) =>
+            {
+                secondHwnd = CheckWindowClass(wnd);
+                return secondHwnd == IntPtr.Zero; // false 停止枚举 false stops the enumeration
+            }, IntPtr.Zero);
+
+            if (secondHwnd != IntPtr.Zero)
+                return secondHwnd;
+        }
+
+        // 回退：搜索所有窗口 Fallback: search all windows.
+        EnumWindows((wnd, param) =>
+        {
+            secondHwnd = CheckWindowClass(wnd);
+            return secondHwnd == IntPtr.Zero;
+        }, IntPtr.Zero);
+
+        if (secondHwnd != IntPtr.Zero)
+            return secondHwnd;
+
+        // 在选定的监视器上未找到任务栏；回退到主任务栏
+        // No taskbar found on the selected monitor; fall back to the main taskbar.
+        isMainTaskbarSelected = true;
+        return mainHwnd;
+    }
+
+    /// <summary>
+    /// 获取任务栏的 DPI 缩放比例。
+    /// Get taskbar DPI scaling factor.
+    /// </summary>
+    public double GetTaskbarDpiScale(IntPtr taskbarHandle)
+    {
+        if (taskbarHandle == IntPtr.Zero)
+            return 0;
+        if (OpenTaskbarHostBridge.TryGetSlotByHwnd(taskbarHandle, out var otSlot) && otSlot.DpiScale > 0)
+            return otSlot.DpiScale;
+        return GetDpiForWindow(taskbarHandle) / 96.0;
+    }
+
+    /// <summary>
+    /// 读取任务栏的物理像素矩形；句柄无效或 Win32 查询失败时返回 <see langword="false"/>。
+    /// Reads the taskbar rectangle in physical pixels; returns <see langword="false"/> for an invalid handle or failed Win32 query.
+    /// </summary>
+    public bool TryGetTaskbarRect(IntPtr taskbarHandle, out RECT rect)
+    {
+        rect = default;
+        if (taskbarHandle == IntPtr.Zero)
+            return false;
+        if (OpenTaskbarHostBridge.TryGetSlotByHwnd(taskbarHandle, out var otSlot))
+        {
+            rect = otSlot.SlotRect;
+            return otSlot.Visible && !otSlot.HostShuttingDown && rect.Right > rect.Left && rect.Bottom > rect.Top;
+        }
+        return GetWindowRect(taskbarHandle, out rect);
+    }
+
+    /// <inheritdoc />
+    public Rect GetTaskbarMonitorBounds(IntPtr taskbarHandle, RECT rect)
+    {
+        var monitors = _displayMonitorService.GetMonitors();
+        if (monitors.Count == 1)
+            return monitors[0].MonitorArea;
+        var name = new StringBuilder(64);
+        GetClassName(taskbarHandle, name, name.Capacity);
+        bool? main = name.ToString() switch
+        {
+            "Shell_TrayWnd" => true,
+            "Shell_SecondaryTrayWnd" => false,
+            _ => null
+        };
+        return TaskbarMonitorPolicy.ResolveOwner(monitors, rect, main)?.MonitorArea ??
+               MonitorUtil.GetMonitor(taskbarHandle).monitorArea;
+    }
+
+    /// <summary>
+    /// 只读本屏几何，Explorer 重建期间不在界面线程等待主任务栏。
+    /// Use local geometry only. Never wait on the primary shell while Explorer rebuilds a tray.
+    /// </summary>
+    public TaskbarEdge GetTaskbarEdge(IntPtr taskbarHandle)
+    {
+        if (OpenTaskbarHostBridge.TryGetSlotByHwnd(taskbarHandle, out var otSlot))
+            return otSlot.Edge;
+        return TryGetTaskbarRect(taskbarHandle, out var rect)
+            ? ResolveEdge(rect, GetTaskbarMonitorBounds(taskbarHandle, rect))
+            : TaskbarEdge.Bottom;
+    }
+
+    /// <summary>
+    /// 根据任务栏物理像素矩形与显示器物理边界解析停靠边缘，同时兼容自动隐藏与第三方竖向/顶部任务栏工具。
+    /// Resolves the docked edge from the taskbar's physical rectangle and its monitor bounds, handling auto-hide and third-party side/top taskbar tools.
+    /// </summary>
+    public static TaskbarEdge ResolveEdge(RECT taskbarRect, Rect monitorBounds, TaskbarEdge? appBarFallback = null)
+    {
+        var width = taskbarRect.Right - taskbarRect.Left;
+        var height = taskbarRect.Bottom - taskbarRect.Top;
+        if (width <= 0 || height <= 0)
+            return appBarFallback ?? TaskbarEdge.Bottom;
+
+        var hasMonitorBounds = !monitorBounds.IsEmpty && monitorBounds.Width > 0 && monitorBounds.Height > 0;
+        if (height > width)
+        {
+            if (hasMonitorBounds)
+            {
+                var centerX = (taskbarRect.Left + taskbarRect.Right) / 2.0;
+                var distanceToLeft = centerX - monitorBounds.Left;
+                var distanceToRight = monitorBounds.Right - centerX;
+                return distanceToLeft <= distanceToRight ? TaskbarEdge.Left : TaskbarEdge.Right;
+            }
+
+            return appBarFallback is TaskbarEdge.Left or TaskbarEdge.Right
+                ? appBarFallback.Value
+                : TaskbarEdge.Left;
+        }
+
+        if (hasMonitorBounds)
+        {
+            var centerY = (taskbarRect.Top + taskbarRect.Bottom) / 2.0;
+            var distanceToTop = centerY - monitorBounds.Top;
+            var distanceToBottom = monitorBounds.Bottom - centerY;
+            return distanceToTop < distanceToBottom ? TaskbarEdge.Top : TaskbarEdge.Bottom;
+        }
+
+        return appBarFallback is TaskbarEdge.Top or TaskbarEdge.Bottom
+            ? appBarFallback.Value
+            : TaskbarEdge.Bottom;
+    }
+
+    /// <summary>
+    /// 根据任务栏停靠边缘判断其是否为左右侧竖向任务栏。
+    /// Determines whether the taskbar is docked vertically from its resolved screen edge.
+    /// </summary>
+    public bool IsTaskbarVertical(IntPtr taskbarHandle) =>
+        GetTaskbarEdge(taskbarHandle) is TaskbarEdge.Left or TaskbarEdge.Right;
+
+    /// <inheritdoc />
+    public async Task<bool> DockWindowAsync(IntPtr windowHandle, IntPtr taskbarHandle, Func<bool> canAttach)
+    {
+        uint thread = GetCurrentThreadId();
+        if (windowHandle == IntPtr.Zero || windowHandle == taskbarHandle || taskbarHandle == IntPtr.Zero ||
+            GetWindowThreadProcessId(windowHandle, out int process) != thread || process != Environment.ProcessId ||
+            !canAttach())
+            return false;
+
+        var target = DockBinding.Capture(windowHandle, taskbarHandle);
+        if (target.ThreadId == 0 || !target.HasLocalOwner || (GetWindowLong(windowHandle, GWL_STYLE) & WS_CHILD) != 0)
+            return false;
+
+        bool Current() => canAttach() && GetWindowThreadProcessId(windowHandle, out int pid) == thread &&
+            pid == process && target == DockBinding.Capture(windowHandle, taskbarHandle) &&
+            (GetWindowLong(windowHandle, GWL_STYLE) & WS_CHILD) == 0;
+
+        // Only the liveness probe leaves the owning dispatcher.
+        if (target.ThreadId == GetCurrentThreadId())
+            return Current() && CommitDock(target, Current);
+
+        var dispatcher = Dispatcher.CurrentDispatcher;
+        long? reply = await Task.Run<long?>(() => IsTargetWindowResponsive(target.Tray)
+            ? Environment.TickCount64 : null).ConfigureAwait(false);
+        if (!reply.HasValue || dispatcher.HasShutdownStarted)
+            return false;
+
+        bool Fresh() => Current() && TaskbarRecoveryPolicy.FreshReply(reply, Environment.TickCount64);
+        bool changed = false;
+        var operation = dispatcher.BeginInvoke(DispatcherPriority.Normal, new Action(() =>
+        {
+            if (Fresh())
+                changed = CommitDock(target, Fresh);
+        }));
+        try
+        {
+            await operation.Task.ConfigureAwait(false);
+            return changed;
+        }
+        catch (TaskCanceledException) when (operation.Status == DispatcherOperationStatus.Aborted)
+        {
+            return false;
+        }
+    }
+
+    private bool CommitDock(DockBinding binding, Func<bool> stillCurrent)
+    {
+        var windowHandle = binding.Child;
+        // Never position a taskbar-wide popup until its native input region is empty.
+        if (!ApplyInputRegion(windowHandle, []) || !stillCurrent())
+            return false;
+
+        int style = GetWindowLong(windowHandle, GWL_STYLE);
+        int exStyle = GetWindowLong(windowHandle, GWL_EXSTYLE);
+        SetWindowLong(windowHandle, GWL_EXSTYLE, exStyle | PopupGuards);
+        // Style changes can synchronously re-enter WPF and retire this request.
+        if (stillCurrent())
+        {
+            SetWindowLong(windowHandle, GWL_STYLE, style | WS_POPUP);
+            if (stillCurrent() && binding.IsCurrent)
+                return true;
+        }
+
+        SetWindowLong(windowHandle, GWL_EXSTYLE, exStyle);
+        SetWindowLong(windowHandle, GWL_STYLE, style);
+        return false;
+    }
+
+    private const int PopupGuards = WS_EX_NOPARENTNOTIFY | WS_EX_NOACTIVATE | ToolWindow;
+
+    internal readonly record struct DockBinding(IntPtr Child, IntPtr Tray, IntPtr Owner, uint ThreadId, int ProcessId)
+    {
+        internal static DockBinding Capture(IntPtr child, IntPtr tray) =>
+            new(child, tray, GetWindow(child, GW_OWNER), GetWindowThreadProcessId(tray, out int process), process);
+
+        internal bool HasLocalOwner
+        {
+            get
+            {
+                uint thread = GetWindowThreadProcessId(Child, out int pid);
+                // WPF may use its own hidden, unowned top-level window for ShowInTaskbar=false.
+                return thread != 0 && pid == Environment.ProcessId &&
+                    (Owner == 0 || (Owner != Tray && GetWindowThreadProcessId(Owner, out int other) == thread &&
+                        pid == other && (GetWindowLong(Owner, GWL_STYLE) & WS_CHILD) == 0 &&
+                        GetWindow(Owner, GW_OWNER) == IntPtr.Zero));
+            }
+        }
+
+        internal bool IsCurrent => Child != IntPtr.Zero && Child != Tray && ThreadId != 0 &&
+            this == Capture(Child, Tray) && HasLocalOwner &&
+            (GetWindowLong(Child, GWL_STYLE) & (WS_POPUP | WS_CHILD)) == WS_POPUP &&
+            (GetWindowLong(Child, GWL_EXSTYLE) & PopupGuards) == PopupGuards;
+
+        internal Task<long?> GetResponseTickAsync(CancellationToken token)
+        {
+            var target = this;
+            return Task.Run<long?>(() => target.IsCurrent && IsTargetWindowResponsive(target.Tray)
+                ? Environment.TickCount64 : null, token);
+        }
+    }
+
+    /// <summary>
+    /// 合并给定物理矩形并转移 GDI 区域所有权给窗口，以限制任务栏胶囊窗口的可交互范围。
+    /// 调用 <c>SetWindowRgn</c> 时显式传 <c>bRedraw = false</c> 再异步失效本窗口客户区，避免跨进程同步迫使 <c>Shell_TrayWnd</c> 重绘导致任务栏死锁；
+    /// 若 GDI 区域构造失败，绝不以 <see cref="IntPtr.Zero"/> 解除裁剪（否则透明全宽窗口会拦截整条任务栏点击），而是回退到 0×0 空区域。
+    /// Combines the physical rectangles and transfers the resulting GDI region to the window to constrain its interactive area.
+    /// Passes <c>bRedraw = false</c> to <c>SetWindowRgn</c> followed by non-blocking local invalidation so cross-process parent redraws cannot deadlock <c>Shell_TrayWnd</c>;
+    /// never clears clipping with <see cref="IntPtr.Zero"/> on failure (which would make the full-width transparent window block all taskbar clicks),
+    /// instead falling back safely to an empty 0x0 region.
+    /// </summary>
+    public bool ApplyInputRegion(IntPtr windowHandle, IReadOnlyList<RECT> rects)
+    {
+        using var operation = new UiFreezeWatchdog.Operation("Taskbar.Region");
+        return ApplyInputRegionCore(
+            windowHandle,
+            rects,
+            CreateRectRgn,
+            CombineRgn,
+            SetWindowRgn,
+            DeleteObject,
+            InvalidateWindowNonBlocking);
+    }
+
+    private static void InvalidateWindowNonBlocking(IntPtr windowHandle) =>
+        InvalidateRect(windowHandle, IntPtr.Zero, false);
+
+    internal static bool ApplyInputRegionCore(
+        IntPtr windowHandle,
+        IReadOnlyList<RECT> rects,
+        Func<int, int, int, int, IntPtr> createRectRgn,
+        Func<IntPtr, IntPtr, IntPtr, int, int> combineRgn,
+        Func<IntPtr, IntPtr, bool, bool> setWindowRgn,
+        Func<IntPtr, bool> deleteObject,
+        Action<IntPtr>? invalidateWindow = null)
+    {
+        if (windowHandle == IntPtr.Zero)
+            return false;
+
+        IntPtr rgn = createRectRgn(0, 0, 0, 0);
+        if (rgn == IntPtr.Zero)
+            return false;
+
+        foreach (var r in rects)
+        {
+            // skip empty rects
+            if (r.Right <= r.Left || r.Bottom <= r.Top)
+                continue;
+
+            IntPtr newRgn = createRectRgn(r.Left, r.Top, r.Right, r.Bottom);
+            if (newRgn == IntPtr.Zero)
+                goto on_error;
+
+            if (combineRgn(rgn, rgn, newRgn, RGN_OR) == 0)
+            {
+                deleteObject(newRgn);
+                goto on_error;
+            }
+
+            deleteObject(newRgn);
+        }
+
+        if (!setWindowRgn(windowHandle, rgn, false))
+            goto on_error;
+
+        invalidateWindow?.Invoke(windowHandle);
+        return true;
+
+    on_error:
+        // Regions not transferred to the window must be destroyed manually.
+        // Apply an empty 0x0 region instead of IntPtr.Zero so the full-width transparent
+        // taskbar host never becomes unclipped and blocks Explorer taskbar clicks on Win10/11.
+        deleteObject(rgn);
+        IntPtr emptyFallback = createRectRgn(0, 0, 0, 0);
+        if (emptyFallback != IntPtr.Zero)
+        {
+            if (setWindowRgn(windowHandle, emptyFallback, false))
+            {
+                invalidateWindow?.Invoke(windowHandle);
+            }
+            else
+            {
+                deleteObject(emptyFallback);
+            }
+        }
+        return false;
+    }
+}

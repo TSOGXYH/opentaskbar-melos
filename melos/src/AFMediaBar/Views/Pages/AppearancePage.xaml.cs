@@ -1,0 +1,72 @@
+using System;
+using System.Windows.Controls;
+using System.Windows.Input;
+using AFMediaBar.Classes.Utils;
+using AFMediaBar.Classes.Services;
+using AFMediaBar.Components;
+using AFMediaBar.Views.Windows;
+using AFMediaBar.ViewModels.Pages;
+using Wpf.Ui.Abstractions.Controls;
+
+namespace AFMediaBar.Views.Pages
+{
+    /// <summary>
+    /// 全局外观设置页：字体、文字颜色、窗口材质和当前模式表面。
+    /// Global appearance settings page covering fonts, player text colour, window materials, and the current surface.
+    /// </summary>
+    public partial class AppearancePage : INavigableView<AppearanceViewModel>
+    {
+        public AppearanceViewModel ViewModel { get; }
+        private SettingsWindow? _owner;
+
+        public AppearancePage(AppearanceViewModel viewModel)
+        {
+            ViewModel = viewModel;
+            DataContext = this;
+
+            InitializeComponent();
+            Loaded += OnBackdropLoaded;
+            Unloaded += OnBackdropUnloaded;
+        }
+
+        private void OnBackdropLoaded(object sender, RoutedEventArgs e)
+        {
+            if (_owner != null || Window.GetWindow(this) is not SettingsWindow owner) return;
+            _owner = owner;
+            owner.BackdropChanged += ApplyBackdrop;
+            ApplyBackdrop(owner.AppliedBackdrop);
+        }
+
+        private void OnBackdropUnloaded(object sender, RoutedEventArgs e)
+        {
+            if (_owner != null) _owner.BackdropChanged -= ApplyBackdrop;
+            _owner = null;
+        }
+
+        private void ApplyBackdrop(SettingsBackdrop backdrop)
+        {
+            BackdropRow.SetResourceReference(SettingsRow.DescriptionProperty,
+                "Loc." + (backdrop.NoticeKey ?? "Appearance.Row.Backdrop.Description"));
+            if (!backdrop.UsesLegacyTint && BackdropTintRow.IsKeyboardFocusWithin)
+                BackdropPicker.Focus();
+            BackdropTintRow.Visibility = backdrop.UsesLegacyTint ? Visibility.Visible : Visibility.Collapsed;
+        }
+
+        /// <summary>页面首次加载时执行入场揭示。/ Reveals the page on first load.</summary>
+        private void OnPageLoaded(object sender, RoutedEventArgs e) => SettingsRevealAnimator.Play(sender as Panel);
+
+        private void OnAccentColorLostFocus(object sender, KeyboardFocusChangedEventArgs e) => ViewModel.ValidateAccentColor();
+
+        private void OnAccentColorKeyDown(object sender, KeyEventArgs e)
+        {
+            if (e.Key != Key.Enter) return;
+            ViewModel.ValidateAccentColor();
+            e.Handled = true;
+        }
+
+        private async void ResetButton_Click(object sender, RoutedEventArgs e)
+        {
+            if (await SettingsResetDialog.ConfirmAsync(this, "Common.Page.Appearance")) ViewModel.ResetAppearance();
+        }
+    }
+}

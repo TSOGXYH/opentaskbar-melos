@@ -1,0 +1,12 @@
+{
+  // Design tokens to replace. "tokens" applies to both themes; "dark"/"light" override it.
+  // Value types and the 256-token limit are documented in docs/guides/themes.md.
+  "tokens": {
+    "WidgetAccent": "#FF2DD4BF",
+    "WidgetRadius": 12
+  },
+  "dark": {
+  },
+  "light": {
+  }
+}

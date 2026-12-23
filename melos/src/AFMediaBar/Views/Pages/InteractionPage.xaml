@@ -1,0 +1,393 @@
+<Page
+    x:Class="AFMediaBar.Views.Pages.InteractionPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:components="clr-namespace:AFMediaBar.Components"
+    xmlns:settings="clr-namespace:AFMediaBar.Classes.Settings"
+    xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+    Foreground="{DynamicResource AfSettingsPrimaryTextBrush}"
+    FontFamily="{DynamicResource AfSettingsTypeface}"
+    ScrollViewer.CanContentScroll="False">
+
+    <!-- 预览按钮打开同一组实际选项，不执行播放器操作。 / Preview buttons open the original settings without controlling playback. -->
+    <Page.Resources>
+        <Style TargetType="ComboBox" BasedOn="{StaticResource AfSettingsSelectStyle}" />
+        <Style TargetType="ComboBoxItem" BasedOn="{StaticResource AfSettingsSelectItemStyle}" />
+    </Page.Resources>
+
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <components:SettingsGroupStrip x:Name="Strip"
+            Grid.Row="0"
+            Visibility="Collapsed"
+            MaxWidth="{StaticResource AfSettingsContentMaxWidth}"
+            PageIcon="{ui:SymbolIcon HandDraw24}"
+            Subtitle="{DynamicResource Loc.Interaction.Header.Subtitle}"
+            Target="{Binding ElementName=PageScroll}"
+            Title="{DynamicResource Loc.Common.Page.Interaction}" />
+
+        <ScrollViewer
+            x:Name="PageScroll"
+            Grid.Row="1"
+            Margin="{DynamicResource AfSettingsViewportInset}"
+            Style="{StaticResource AfSettingsScrollStyle}"
+            HorizontalScrollBarVisibility="Disabled"
+            VerticalScrollBarVisibility="Auto">
+            <StackPanel
+                x:Name="PageRoot"
+                Margin="0,0,0,0"
+                MaxWidth="{StaticResource AfSettingsContentMaxWidth}"
+                Loaded="OnPageLoaded">
+
+                <components:SettingsGroup
+                    Description="{DynamicResource Loc.Interaction.SharedModifier.Group.Description}"
+                    Header="{DynamicResource Loc.Common.Group.SharedModifier}"
+                    Icon="{ui:SymbolIcon Keyboard24}">
+                    <StackPanel>
+
+                        <components:SettingsRow
+                            Description="{DynamicResource Loc.Interaction.Row.Modifier.Description}"
+                            Icon="{ui:SymbolIcon Keyboard24}"
+                            Title="{DynamicResource Loc.Interaction.Row.Modifier.Title}">
+                            <ComboBox AutomationProperties.Name="{DynamicResource Loc.Interaction.Row.Modifier.Title}" x:Name="ModifierPicker"
+                                MinWidth="150"
+                                SelectedValue="{Binding ViewModel.Modifier, Mode=TwoWay}"
+                                SelectedValuePath="Tag">
+                                <ComboBoxItem Content="{DynamicResource Loc.Common.Modifier.Shift}" Tag="{x:Static settings:InteractionModifier.Shift}" />
+                                <ComboBoxItem Content="{DynamicResource Loc.Common.Modifier.LeftMouseButton}" Tag="{x:Static settings:InteractionModifier.LeftMouseButton}" />
+                                <ComboBoxItem Content="{DynamicResource Loc.Common.Modifier.RightMouseButton}" Tag="{x:Static settings:InteractionModifier.RightMouseButton}" />
+                            </ComboBox>
+                        </components:SettingsRow>
+
+                        <Border Background="{DynamicResource AfSettingsWellBrush}" Margin="0,4,0,6" CornerRadius="12" Padding="8">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="0.8*" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" />
+                                </Grid.RowDefinitions>
+                                <TextBlock Grid.Column="1" TextAlignment="Center" Margin="3,4" TextWrapping="Wrap"
+                                    x:Name="WheelBar" Text="{DynamicResource Loc.Settings.Edit.Capsule}" Style="{StaticResource AfSettingsRowTitleStyle}" />
+                                <TextBlock Grid.Column="2" TextAlignment="Center" Margin="3,4" TextWrapping="Wrap"
+                                    x:Name="WheelTray" Text="{DynamicResource Loc.Common.TrayIcon}" Style="{StaticResource AfSettingsRowTitleStyle}" />
+                                <TextBlock Grid.Row="1" Margin="6,0" VerticalAlignment="Center" TextWrapping="Wrap"
+                                    x:Name="WheelGesture" Text="{DynamicResource Loc.Interaction.Preview.Normal}" Style="{StaticResource AfSettingsRowDescriptionStyle}" />
+                                <StackPanel Grid.Row="2" Margin="6,4" VerticalAlignment="Center">
+                                    <TextBlock TextWrapping="Wrap" Text="{Binding SelectedItem.Content, ElementName=ModifierPicker}" FontWeight="SemiBold" />
+                                    <TextBlock TextWrapping="Wrap" x:Name="WheelChord" Text="{DynamicResource Loc.Interaction.Preview.Chord}" Style="{StaticResource AfSettingsRowDescriptionStyle}" />
+                                </StackPanel>
+                                <ui:Button Grid.Row="1" Grid.Column="1" Margin="3" Padding="4,7" HorizontalAlignment="Stretch"
+                                    HorizontalContentAlignment="Center" VerticalAlignment="Stretch" Cursor="Hand"
+                                    Style="{StaticResource AfSettingsButtonStyle}" Click="JumpWheel_Click" Tag="{Binding ElementName=PrimaryWheelActionPicker}">
+                                    <AutomationProperties.Name>
+                                        <MultiBinding StringFormat="{}{0} · {1} · {2}">
+                                            <Binding ElementName="WheelBar" Path="Text" />
+                                            <Binding ElementName="WheelGesture" Path="Text" />
+                                            <Binding ElementName="PrimaryWheelActionPicker" Path="SelectedItem.Content" />
+                                        </MultiBinding>
+                                    </AutomationProperties.Name>
+                                    <TextBlock TextWrapping="Wrap" TextAlignment="Center" Text="{Binding SelectedItem.Content, ElementName=PrimaryWheelActionPicker}" />
+                                </ui:Button>
+                                <ui:Button Grid.Row="2" Grid.Column="1" Margin="3" Padding="4,7" HorizontalAlignment="Stretch"
+                                    HorizontalContentAlignment="Center" VerticalAlignment="Stretch" Cursor="Hand"
+                                    Style="{StaticResource AfSettingsButtonStyle}" Click="JumpWheel_Click" Tag="{Binding ElementName=ChordWheelActionPicker}">
+                                    <AutomationProperties.Name>
+                                        <MultiBinding StringFormat="{}{0} · {1} {2} · {3}">
+                                            <Binding ElementName="WheelBar" Path="Text" />
+                                            <Binding ElementName="ModifierPicker" Path="SelectedItem.Content" />
+                                            <Binding ElementName="WheelChord" Path="Text" />
+                                            <Binding ElementName="ChordWheelActionPicker" Path="SelectedItem.Content" />
+                                        </MultiBinding>
+                                    </AutomationProperties.Name>
+                                    <TextBlock TextWrapping="Wrap" TextAlignment="Center" Text="{Binding SelectedItem.Content, ElementName=ChordWheelActionPicker}" />
+                                </ui:Button>
+                                <ui:Button Grid.Row="1" Grid.Column="2" Margin="3" Padding="4,7" HorizontalAlignment="Stretch"
+                                    HorizontalContentAlignment="Center" VerticalAlignment="Stretch" Cursor="Hand"
+                                    Style="{StaticResource AfSettingsButtonStyle}" Click="JumpWheel_Click" Tag="{Binding ElementName=TrayPrimaryWheelActionPicker}">
+                                    <AutomationProperties.Name>
+                                        <MultiBinding StringFormat="{}{0} · {1} · {2}">
+                                            <Binding ElementName="WheelTray" Path="Text" />
+                                            <Binding ElementName="WheelGesture" Path="Text" />
+                                            <Binding ElementName="TrayPrimaryWheelActionPicker" Path="SelectedItem.Content" />
+                                        </MultiBinding>
+                                    </AutomationProperties.Name>
+                                    <TextBlock TextWrapping="Wrap" TextAlignment="Center" Text="{Binding SelectedItem.Content, ElementName=TrayPrimaryWheelActionPicker}" />
+                                </ui:Button>
+                                <ui:Button Grid.Row="2" Grid.Column="2" Margin="3" Padding="4,7" HorizontalAlignment="Stretch"
+                                    HorizontalContentAlignment="Center" VerticalAlignment="Stretch" Cursor="Hand"
+                                    Style="{StaticResource AfSettingsButtonStyle}" Click="JumpWheel_Click" Tag="{Binding ElementName=TrayChordWheelActionPicker}">
+                                    <AutomationProperties.Name>
+                                        <MultiBinding StringFormat="{}{0} · {1} {2} · {3}">
+                                            <Binding ElementName="WheelTray" Path="Text" />
+                                            <Binding ElementName="ModifierPicker" Path="SelectedItem.Content" />
+                                            <Binding ElementName="WheelChord" Path="Text" />
+                                            <Binding ElementName="TrayChordWheelActionPicker" Path="SelectedItem.Content" />
+                                        </MultiBinding>
+                                    </AutomationProperties.Name>
+                                    <TextBlock TextWrapping="Wrap" TextAlignment="Center" Text="{Binding SelectedItem.Content, ElementName=TrayChordWheelActionPicker}" />
+                                </ui:Button>
+                            </Grid>
+                        </Border>
+                        <TextBlock Margin="0,0,0,10" TextWrapping="Wrap" Style="{StaticResource AfSettingsRowDescriptionStyle}"
+                            Text="{DynamicResource Loc.Interaction.Preview.Hint}" />
+
+                        <components:SettingsRow
+                            Description="{DynamicResource Loc.Interaction.Row.WheelHints.Description}"
+                            Icon="{ui:SymbolIcon Info24}"
+                            Title="{DynamicResource Loc.Interaction.Row.WheelHints.Title}">
+                            <ui:ToggleSwitch AutomationProperties.Name="{DynamicResource Loc.Interaction.Row.WheelHints.Title}" Style="{StaticResource AfSettingsToggleStyle}" IsChecked="{Binding ViewModel.WheelHintsEnabled, Mode=TwoWay}" />
+                        </components:SettingsRow>
+
+                        <components:SettingsCallout x:Name="MouseModifierNotice"
+                            Margin="0,4,0,0"
+                            IsAccent="False"
+                            Symbol="Info24"
+                            Text="{DynamicResource Loc.Interaction.SharedModifier.Callout}">
+                            <components:SettingsCallout.Style>
+                                <Style TargetType="components:SettingsCallout">
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding ViewModel.Modifier}" Value="{x:Static settings:InteractionModifier.Shift}">
+                                            <Setter Property="Visibility" Value="Collapsed" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </components:SettingsCallout.Style>
+                        </components:SettingsCallout>
+                    </StackPanel>
+                </components:SettingsGroup>
+
+                <components:SettingsGroup
+                    Description="{DynamicResource Loc.Interaction.InApp.Group.Description}"
+                    Style="{StaticResource AfSettingsFoldoutStyle}"
+                    Header="{DynamicResource Loc.Common.Group.InAppRestLayer}"
+                    Icon="{ui:SymbolIcon CursorClick24}">
+                    <StackPanel>
+                        <components:SettingsDiagram Margin="0,0,0,12" x:Name="CapsuleGestureDiagram" Kind="InputGestures" ButtonBase.Click="ChooseClickAction" />
+
+                        <ui:Button x:Name="EditClickSurface" Style="{StaticResource AfSettingsButtonStyle}" Click="EditClickSurface_Click"
+                                   Margin="0,0,0,8" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
+                                   Icon="{ui:SymbolIcon ArrowRight24}" Visibility="{Binding ViewModel.HasHiddenTarget, Converter={StaticResource AfBooleanToVisibilityConverter}}">
+                            <TextBlock Text="{Binding ViewModel.HiddenTargetLabel}" TextWrapping="Wrap" />
+                        </ui:Button>
+                        <components:SettingsRow
+                            Icon="{ui:SymbolIcon Play24}"
+                            Title="{DynamicResource Loc.Interaction.Row.ArtworkClick.Title}">
+                            <ComboBox x:Name="ArtworkClickPicker" AutomationProperties.Name="{DynamicResource Loc.Interaction.Row.ArtworkClick.Title}"
+                                MinWidth="200"
+                                SelectedValue="{Binding ViewModel.ArtworkClickAction, Mode=TwoWay}"
+                                SelectedValuePath="Tag">
+                                <ComboBoxItem Content="{DynamicResource Loc.Common.PlayPause}" Tag="{x:Static settings:PlayerClickAction.TogglePlayPause}" />
+                                <ComboBoxItem Content="{DynamicResource Loc.Common.ActivateSourceApplication}" Tag="{x:Static settings:PlayerClickAction.ActivateSource}" />
+                                <ComboBoxItem Content="{DynamicResource Loc.Common.OpenFullPanel}" Tag="{x:Static settings:PlayerClickAction.OpenFullPanel}" />
+                                <ComboBoxItem Content="{DynamicResource Loc.Panel.Utility.FullscreenLyrics}" Tag="{x:Static settings:PlayerClickAction.OpenFullscreenLyrics}" />
+                                <ComboBoxItem Content="{DynamicResource Loc.Interaction.Disabled}" Tag="{x:Static settings:PlayerClickAction.Disabled}" />
+                            </ComboBox>
+                        </components:SettingsRow>
+
+                        <components:SettingsRow
+                            Icon="{ui:SymbolIcon TextQuote24}"
+                            Title="{DynamicResource Loc.Interaction.Row.TextClick.Title}">
+                            <ComboBox x:Name="TextClickPicker" AutomationProperties.Name="{DynamicResource Loc.Interaction.Row.TextClick.Title}"
+                                MinWidth="200"
+                                SelectedValue="{Binding ViewModel.TextClickAction, Mode=TwoWay}"
+                                SelectedValuePath="Tag">
+                                <ComboBoxItem Content="{DynamicResource Loc.Common.ActivateSourceApplication}" Tag="{x:Static settings:PlayerClickAction.ActivateSource}" />
+                                <ComboBoxItem Content="{DynamicResource Loc.Common.PlayPause}" Tag="{x:Static settings:PlayerClickAction.TogglePlayPause}" />
+                                <ComboBoxItem Content="{DynamicResource Loc.Common.OpenFullPanel}" Tag="{x:Static settings:PlayerClickAction.OpenFullPanel}" />
+                                <ComboBoxItem Content="{DynamicResource Loc.Panel.Utility.FullscreenLyrics}" Tag="{x:Static settings:PlayerClickAction.OpenFullscreenLyrics}" />
+                                <ComboBoxItem Content="{DynamicResource Loc.Interaction.Disabled}" Tag="{x:Static settings:PlayerClickAction.Disabled}" />
+                            </ComboBox>
+                        </components:SettingsRow>
+
+                        <components:SettingsRow
+                            Description="{DynamicResource Loc.Interaction.Row.CapsuleTrackPreview.Description}"
+                            Icon="{ui:SymbolIcon MusicNote224}"
+                            Title="{DynamicResource Loc.Interaction.Row.CapsuleTrackPreview.Title}">
+                            <ui:ToggleSwitch
+                                AutomationProperties.Name="{DynamicResource Loc.Interaction.Row.CapsuleTrackPreview.Title}"
+                                IsChecked="{Binding ViewModel.CapsuleTrackPreviewEnabled, Mode=TwoWay}"
+                                Style="{StaticResource AfSettingsToggleStyle}" />
+                        </components:SettingsRow>
+
+                        <components:SettingsRow
+                            Description="{DynamicResource Loc.Interaction.Row.KeepTaskbarCapsule.Description}"
+                            Icon="{ui:SymbolIcon DesktopArrowRight24}"
+                            Title="{DynamicResource Loc.Interaction.Row.KeepTaskbarCapsule.Title}">
+                            <ui:ToggleSwitch
+                                AutomationProperties.Name="{DynamicResource Loc.Interaction.Row.KeepTaskbarCapsule.Title}"
+                                IsChecked="{Binding ViewModel.KeepTaskbarCapsuleEnabled, Mode=TwoWay}"
+                                Style="{StaticResource AfSettingsToggleStyle}" />
+                        </components:SettingsRow>
+
+                        <components:SettingsRow
+                            Description="{DynamicResource Loc.Interaction.Row.DesktopPointerAvoidance.Description}"
+                            Icon="{ui:SymbolIcon CursorClick24}"
+                            Title="{DynamicResource Loc.Interaction.Row.DesktopPointerAvoidance.Title}">
+                            <ui:ToggleSwitch
+                                AutomationProperties.Name="{DynamicResource Loc.Interaction.Row.DesktopPointerAvoidance.Title}"
+                                IsChecked="{Binding ViewModel.DesktopPointerAvoidanceEnabled, Mode=TwoWay}"
+                                Style="{StaticResource AfSettingsToggleStyle}" />
+                        </components:SettingsRow>
+
+                        <components:SettingsRow
+                            Description="{DynamicResource Loc.Interaction.Row.ShiftRightClickSettings.Description}"
+                            Icon="{ui:SymbolIcon Keyboard24}"
+                            Title="{DynamicResource Loc.Interaction.Row.ShiftRightClickSettings.Title}">
+                            <ui:ToggleSwitch
+                                AutomationProperties.Name="{DynamicResource Loc.Interaction.Row.ShiftRightClickSettings.Title}"
+                                IsChecked="{Binding ViewModel.ShiftRightClickSettingsEnabled, Mode=TwoWay}"
+                                Style="{StaticResource AfSettingsToggleStyle}" />
+                        </components:SettingsRow>
+
+                        <components:SettingsRow
+                            Description="{Binding ViewModel.PrimaryWheelGuide}"
+                            Icon="{ui:SymbolIcon Cursor24}"
+                            Title="{DynamicResource Loc.Interaction.Wheel.Primary.Title}">
+                            <ComboBox AutomationProperties.Name="{DynamicResource Loc.Interaction.Wheel.Primary.Title}" x:Name="PrimaryWheelActionPicker"
+                                MinWidth="200"
+                                SelectedValue="{Binding ViewModel.PrimaryWheelAction, Mode=TwoWay}"
+                                SelectedValuePath="Tag">
+                                <ComboBoxItem Content="{DynamicResource Loc.Common.PreviousNextTrack}" Tag="{x:Static settings:WheelAction.PreviousNext}" />
+                                <ComboBoxItem Content="{DynamicResource Loc.Common.SwitchOutputDevice}" Tag="{x:Static settings:WheelAction.OutputDevice}" />
+                                <ComboBoxItem Content="{DynamicResource Loc.Common.AdjustCurrentMediaVolume}" Tag="{x:Static settings:WheelAction.CurrentApplicationVolume}" />
+                                <ComboBoxItem Content="{DynamicResource Loc.Common.SwitchPlayer}" Tag="{x:Static settings:WheelAction.SwitchMediaSource}" />
+                                <ComboBoxItem Content="{DynamicResource Loc.Interaction.Disabled}" Tag="{x:Static settings:WheelAction.Disabled}" />
+                            </ComboBox>
+                        </components:SettingsRow>
+
+                        <components:SettingsRow
+                            Description="{Binding ViewModel.ChordWheelGuide}"
+                            Badge="{Binding SelectedItem.Content, ElementName=ModifierPicker}"
+                            Icon="{ui:SymbolIcon Keyboard24}"
+                            Title="{DynamicResource Loc.Interaction.Wheel.Chord.Title}">
+                            <ComboBox AutomationProperties.HelpText="{Binding SelectedItem.Content, ElementName=ModifierPicker}"
+                                AutomationProperties.Name="{DynamicResource Loc.Interaction.Wheel.Chord.Title}" x:Name="ChordWheelActionPicker"
+                                MinWidth="200"
+                                SelectedValue="{Binding ViewModel.ChordWheelAction, Mode=TwoWay}"
+                                SelectedValuePath="Tag">
+                                <ComboBoxItem Content="{DynamicResource Loc.Common.SwitchPlayer}" Tag="{x:Static settings:WheelAction.SwitchMediaSource}" />
+                                <ComboBoxItem Content="{DynamicResource Loc.Common.AdjustCurrentMediaVolume}" Tag="{x:Static settings:WheelAction.CurrentApplicationVolume}" />
+                                <ComboBoxItem Content="{DynamicResource Loc.Common.SwitchOutputDevice}" Tag="{x:Static settings:WheelAction.OutputDevice}" />
+                                <ComboBoxItem Content="{DynamicResource Loc.Common.PreviousNextTrack}" Tag="{x:Static settings:WheelAction.PreviousNext}" />
+                                <ComboBoxItem Content="{DynamicResource Loc.Interaction.Disabled}" Tag="{x:Static settings:WheelAction.Disabled}" />
+                            </ComboBox>
+                        </components:SettingsRow>
+                    </StackPanel>
+                </components:SettingsGroup>
+
+                <components:SettingsGroup Style="{StaticResource AfSettingsFoldoutStyle}"
+                    Header="{DynamicResource Loc.Interaction.Group.DesktopFocus}" Icon="{ui:SymbolIcon Window24}">
+                    <StackPanel>
+                        <components:SettingsRow
+                            Description="{DynamicResource Loc.Interaction.Row.DesktopCardPositionLocked.Description}"
+                            Icon="{ui:SymbolIcon LockClosed24}"
+                            Title="{DynamicResource Loc.Interaction.Row.DesktopCardPositionLocked.Title}">
+                            <ui:ToggleSwitch
+                                AutomationProperties.Name="{DynamicResource Loc.Interaction.Row.DesktopCardPositionLocked.Title}"
+                                IsChecked="{Binding ViewModel.DesktopCardPositionLocked, Mode=TwoWay}"
+                                Style="{StaticResource AfSettingsToggleStyle}" />
+                        </components:SettingsRow>
+                        <components:SettingsRow
+                            Description="{DynamicResource Loc.Interaction.Row.DesktopCardClickThrough.Description}"
+                            Icon="{ui:SymbolIcon CursorClick24}"
+                            Title="{DynamicResource Loc.Interaction.Row.DesktopCardClickThrough.Title}">
+                            <ui:ToggleSwitch
+                                AutomationProperties.Name="{DynamicResource Loc.Interaction.Row.DesktopCardClickThrough.Title}"
+                                IsChecked="{Binding ViewModel.DesktopCardClickThrough, Mode=TwoWay}"
+                                Style="{StaticResource AfSettingsToggleStyle}" />
+                        </components:SettingsRow>
+                        <components:SettingsRow
+                            Description="{DynamicResource Loc.Interaction.Row.FocusKeepScreenOn.Description}"
+                            Icon="{ui:SymbolIcon Desktop24}"
+                            Title="{DynamicResource Loc.Interaction.Row.FocusKeepScreenOn.Title}">
+                            <ui:ToggleSwitch
+                                AutomationProperties.Name="{DynamicResource Loc.Interaction.Row.FocusKeepScreenOn.Title}"
+                                IsChecked="{Binding ViewModel.FocusKeepScreenOn, Mode=TwoWay}"
+                                Style="{StaticResource AfSettingsToggleStyle}" />
+                        </components:SettingsRow>
+                    </StackPanel>
+                </components:SettingsGroup>
+
+                <components:SettingsGroup Style="{StaticResource AfSettingsFoldoutStyle}"
+                    Header="{DynamicResource Loc.Common.TrayIcon}" Icon="{ui:SymbolIcon Apps24}">
+                    <StackPanel>
+                        <components:SettingsDiagram Margin="0,0,0,12" x:Name="TrayGestureDiagram" Kind="TrayOverflow" ButtonBase.Click="ChooseClickAction" />
+
+                        <components:SettingsRow
+                            Description="{DynamicResource Loc.Interaction.Row.TrayClick.Description}"
+                            Icon="{ui:SymbolIcon CursorClick24}"
+                            Title="{DynamicResource Loc.Interaction.Row.TrayClick.Title}">
+                            <ComboBox x:Name="TrayClickPicker" AutomationProperties.Name="{DynamicResource Loc.Interaction.Row.TrayClick.Title}"
+                                MinWidth="200"
+                                SelectedValue="{Binding ViewModel.TrayClickAction, Mode=TwoWay}"
+                                SelectedValuePath="Tag">
+                                <ComboBoxItem Content="{DynamicResource Loc.Interaction.TrayAction.OpenAudioControl}" Tag="{x:Static settings:TrayClickAction.OpenAudioControl}" />
+                                <ComboBoxItem Content="{DynamicResource Loc.Interaction.TrayAction.OpenOutputDeviceMenu}" Tag="{x:Static settings:TrayClickAction.OpenOutputDeviceMenu}" />
+                                <ComboBoxItem Content="{DynamicResource Loc.Interaction.TrayAction.OpenCurrentAppVolumeMenu}" Tag="{x:Static settings:TrayClickAction.OpenCurrentAppVolumeMenu}" />
+                                <ComboBoxItem Content="{DynamicResource Loc.Interaction.TrayAction.OpenSettings}" Tag="{x:Static settings:TrayClickAction.OpenSettings}" />
+                                <ComboBoxItem Content="{DynamicResource Loc.Interaction.TrayAction.OpenContextMenu}" Tag="{x:Static settings:TrayClickAction.OpenContextMenu}" />
+                                <ComboBoxItem Content="{DynamicResource Loc.Interaction.Disabled}" Tag="{x:Static settings:TrayClickAction.Disabled}" />
+                            </ComboBox>
+                        </components:SettingsRow>
+
+                        <components:SettingsRow
+                            Description="{DynamicResource Loc.Interaction.Row.TrayTrackPreview.Description}"
+                            Icon="{ui:SymbolIcon MusicNote224}"
+                            Title="{DynamicResource Loc.Interaction.Row.TrayTrackPreview.Title}">
+                            <ui:ToggleSwitch
+                                AutomationProperties.Name="{DynamicResource Loc.Interaction.Row.TrayTrackPreview.Title}"
+                                IsChecked="{Binding ViewModel.TrayTrackPreviewEnabled, Mode=TwoWay}"
+                                Style="{StaticResource AfSettingsToggleStyle}" />
+                        </components:SettingsRow>
+
+                        <components:SettingsRow
+                            Description="{Binding ViewModel.TrayPrimaryWheelGuide}"
+                            Icon="{ui:SymbolIcon Cursor24}"
+                            Title="{DynamicResource Loc.Interaction.Wheel.Primary.Title}">
+                            <ComboBox AutomationProperties.Name="{DynamicResource Loc.Interaction.Wheel.Primary.Title}" x:Name="TrayPrimaryWheelActionPicker"
+                                MinWidth="200"
+                                SelectedValue="{Binding ViewModel.TrayPrimaryWheelAction, Mode=TwoWay}"
+                                SelectedValuePath="Tag">
+                                <ComboBoxItem Content="{DynamicResource Loc.Common.SwitchOutputDevice}" Tag="{x:Static settings:TrayWheelBehavior.SwitchOutputDevice}" />
+                                <ComboBoxItem Content="{DynamicResource Loc.Common.AdjustCurrentMediaVolume}" Tag="{x:Static settings:TrayWheelBehavior.AdjustVolume}" />
+                                <ComboBoxItem Content="{DynamicResource Loc.Interaction.Disabled}" Tag="{x:Static settings:TrayWheelBehavior.Disabled}" />
+                            </ComboBox>
+                        </components:SettingsRow>
+
+                        <components:SettingsRow
+                            Description="{Binding ViewModel.TrayChordWheelGuide}"
+                            Badge="{Binding SelectedItem.Content, ElementName=ModifierPicker}"
+                            Icon="{ui:SymbolIcon Keyboard24}"
+                            Title="{DynamicResource Loc.Interaction.Wheel.Chord.Title}">
+                            <ComboBox AutomationProperties.HelpText="{Binding SelectedItem.Content, ElementName=ModifierPicker}"
+                                AutomationProperties.Name="{DynamicResource Loc.Interaction.Wheel.Chord.Title}" x:Name="TrayChordWheelActionPicker"
+                                MinWidth="200"
+                                SelectedValue="{Binding ViewModel.TrayChordWheelAction, Mode=TwoWay}"
+                                SelectedValuePath="Tag">
+                                <ComboBoxItem Content="{DynamicResource Loc.Common.AdjustCurrentMediaVolume}" Tag="{x:Static settings:TrayWheelBehavior.AdjustVolume}" />
+                                <ComboBoxItem Content="{DynamicResource Loc.Common.SwitchOutputDevice}" Tag="{x:Static settings:TrayWheelBehavior.SwitchOutputDevice}" />
+                                <ComboBoxItem Content="{DynamicResource Loc.Interaction.Disabled}" Tag="{x:Static settings:TrayWheelBehavior.Disabled}" />
+                            </ComboBox>
+                        </components:SettingsRow>
+                    </StackPanel>
+                </components:SettingsGroup>
+
+                <ui:Button
+                    Margin="0,16,0,40"
+                    HorizontalAlignment="Left"
+                    Click="ResetButton_Click"
+                    IsEnabled="{DynamicResource AfSettingsResetAvailable}"
+                    Content="{DynamicResource Loc.Common.ResetPageDefaults}"
+                    Icon="{ui:SymbolIcon ArrowReset24}"
+                    Style="{StaticResource AfSettingsButtonStyle}" />
+            </StackPanel>
+        </ScrollViewer>
+    </Grid>
+</Page>

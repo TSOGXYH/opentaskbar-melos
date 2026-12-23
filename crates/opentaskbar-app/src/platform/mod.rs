@@ -1,0 +1,83 @@
+//! Windows platform interop, app pin discovery, background icon extraction,
+//! update checks, notifications and vendor integrations.
+//!
+//! Core Win32/WinRT platform modules live in the standalone `opentaskbar-platform`
+//! crate (zero `gpui` dependency) and are re-exported here alongside the small
+//! set of app-coupled modules (`theme_packs`, `update`, `win32`).
+
+pub use opentaskbar_platform::{
+    command_bridge, core_audio, explorer_tray, hud_monitor, jumplist, live_tray, logon_task,
+    notification_listener, pins, power_mode, privacy_dots, radio, render_mode, shell_files,
+    shell_shortcuts_ex, start_menu_state, startup_registration, taskbar_overlay,
+    taskbar_pin_monitor, toast, tray_host, update, uri_protocol, volume_watch, win32_ex,
+    win32_helpers,
+};
+
+pub mod gpu_preference;
+pub use opentaskbar_ui::launcher_compat;
+
+pub mod icon_cache {
+    pub use opentaskbar_platform::icon_cache::*;
+}
+
+pub use opentaskbar_design::theme_packs;
+
+#[cfg(test)]
+mod embedded_asset_tests {
+    /// Every country in the platform weather catalog must ship a bundled flag
+    /// asset (moved here from `opentaskbar-design`'s font asset tests, which
+    /// must not depend on the platform crate).
+    #[test]
+    fn every_country_has_a_bundled_flag() {
+        for (code, _) in opentaskbar_platform::country_city::COUNTRIES {
+            assert!(
+                opentaskbar_design::fonts::embedded_asset_bytes(&format!("flags/{code}.png"))
+                    .is_some(),
+                "missing bundled flag for {code}"
+            );
+        }
+    }
+}
+/// Compatibility shim for the former app-local `platform::win32` glue module.
+/// Monitor enumeration/fullscreen/capture probes, the jump-list broker, and
+/// the small query helpers now live in `opentaskbar-platform`; the native
+/// context menus and GPUI caption drag live in `opentaskbar-ui`. Re-exported
+/// here so every existing `crate::platform::win32::*` path keeps resolving
+/// while the deliberately app-coupled files (`update`, `gpu_preference`)
+/// stay in this directory (native-updater embedding and exported driver
+/// symbols are binary-coupled).
+pub mod win32 {
+    pub use opentaskbar_platform::jumplist::broker::*;
+    pub use opentaskbar_platform::monitors::*;
+    pub use opentaskbar_platform::win32_helpers::{
+        client_area_animations_enabled, configure_native_dock_hwnd, dpi_scale,
+        extract_dropped_files, extract_dropped_files_bounded, forced_colors_enabled,
+        forced_window_colors, is_ctrl_down, is_shift_down, reposition_dock_window,
+        trim_working_set,
+    };
+    pub use opentaskbar_ui::context_menu::*;
+}
+
+/// Localized "<Widget> — Settings" label for widget context menus (the app
+/// widget registry lives here; the context-menu builder in `opentaskbar-ui`
+/// receives the finished label as data).
+pub(crate) fn widget_settings_menu_label(widget_id: &str) -> String {
+    if let Some(desc) = crate::widgets::registry::widget_descriptor(widget_id) {
+        let localized = opentaskbar_core::i18n::t(desc.name_key.as_ref());
+        let widget_label = if localized.is_empty() || localized == desc.name_key.as_ref() {
+            desc.name.as_ref()
+        } else {
+            localized
+        };
+        format!(
+            "{widget_label} — {}",
+            opentaskbar_core::i18n::t(opentaskbar_core::i18n::Key::Settings)
+        )
+    } else {
+        format!(
+            "{} — {}",
+            opentaskbar_core::i18n::t(opentaskbar_core::i18n::Key::Widgets),
+            opentaskbar_core::i18n::t(opentaskbar_core::i18n::Key::Settings)
+        )
+    }
+}

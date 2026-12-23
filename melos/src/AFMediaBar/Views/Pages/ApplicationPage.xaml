@@ -1,0 +1,307 @@
+<Page
+    x:Class="AFMediaBar.Views.Pages.ApplicationPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:components="clr-namespace:AFMediaBar.Components"
+    xmlns:localization="clr-namespace:AFMediaBar.Classes.Services.Localization"
+    xmlns:services="clr-namespace:AFMediaBar.Classes.Services"
+    xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+    Foreground="{DynamicResource AfSettingsPrimaryTextBrush}"
+    FontFamily="{DynamicResource AfSettingsTypeface}"
+    ScrollViewer.CanContentScroll="False">
+
+    <Page.Resources>
+        <Style TargetType="ComboBox" BasedOn="{StaticResource AfSettingsSelectStyle}" />
+        <Style TargetType="ComboBoxItem" BasedOn="{StaticResource AfSettingsSelectItemStyle}" />
+        <Style x:Key="ActionStatusStyle" BasedOn="{StaticResource AfSettingsHintTextStyle}" TargetType="{x:Type TextBlock}">
+            <Setter Property="TextWrapping" Value="Wrap" />
+            <Setter Property="Margin" Value="0,4,0,6" />
+            <Setter Property="AutomationProperties.LiveSetting" Value="Polite" />
+            <Style.Triggers>
+                <Trigger Property="Text" Value="">
+                    <Setter Property="Visibility" Value="Collapsed" />
+                </Trigger>
+                <Trigger Property="Text" Value="{x:Null}">
+                    <Setter Property="Visibility" Value="Collapsed" />
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+    </Page.Resources>
+
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <components:SettingsGroupStrip
+            Grid.Row="0"
+            Visibility="Collapsed"
+            MaxWidth="{StaticResource AfSettingsContentMaxWidth}"
+            PageIcon="{ui:SymbolIcon Settings24}"
+            Subtitle="{DynamicResource Loc.Application.Header.Subtitle}"
+            Target="{Binding ElementName=PageScroll}"
+            Title="{DynamicResource Loc.Common.Page.Application}" />
+
+        <ScrollViewer
+            x:Name="PageScroll"
+            Grid.Row="1"
+            Margin="{DynamicResource AfSettingsViewportInset}"
+            Style="{StaticResource AfSettingsScrollStyle}"
+            HorizontalScrollBarVisibility="Disabled"
+            VerticalScrollBarVisibility="Auto">
+            <StackPanel
+                x:Name="PageRoot"
+                Margin="0,0,0,28"
+                MaxWidth="{StaticResource AfSettingsContentMaxWidth}"
+                Loaded="OnPageLoaded">
+
+                <components:SettingsGroup
+                    Header="{DynamicResource Loc.Common.Group.Application}"
+                    Icon="{ui:SymbolIcon Info24}">
+                    <StackPanel>
+                        <!--
+                            界面语言：四种选项里「跟随系统」按 Windows 显示语言解析，其余三种直接生效。
+                            选项名称走同一套资源，因此切到英文后这一行的标签与选项一起换成英文。
+                            Interface language: of the four options, "follow the system" resolves against the Windows
+                            display language and the other three apply directly. The option names use the same resource
+                            set, so the row's label and its options turn English together.
+                        -->
+                        <components:SettingsRow
+                            Description="{DynamicResource Loc.About.Language.Description}"
+                            Icon="{ui:SymbolIcon Globe24}"
+                            Title="{DynamicResource Loc.About.Language.Title}">
+                            <ComboBox AutomationProperties.Name="{DynamicResource Loc.About.Language.Title}"
+                                MinWidth="150"
+                                SelectedValue="{Binding ViewModel.InterfaceLanguage, Mode=TwoWay}"
+                                SelectedValuePath="Tag">
+                                <ComboBoxItem Content="{DynamicResource Loc.About.Language.FollowSystem}" Tag="{x:Static localization:InterfaceLanguage.System}" />
+                                <ComboBoxItem Content="{DynamicResource Loc.About.Language.SimplifiedChinese}" Tag="{x:Static localization:InterfaceLanguage.SimplifiedChinese}" />
+                                <ComboBoxItem Content="{DynamicResource Loc.About.Language.TraditionalChinese}" Tag="{x:Static localization:InterfaceLanguage.TraditionalChinese}" />
+                                <ComboBoxItem Content="{DynamicResource Loc.About.Language.English}" Tag="{x:Static localization:InterfaceLanguage.English}" />
+                            </ComboBox>
+                        </components:SettingsRow>
+
+                        <components:SettingsRow
+                            Description="{Binding ViewModel.StartupDescription}"
+                            Icon="{ui:SymbolIcon ShareScreenStart24}"
+                            Title="{DynamicResource Loc.About.Row.Startup.Title}">
+                            <DockPanel LastChildFill="False"
+                                Visibility="{Binding ViewModel.ShowsStartupControls, Converter={StaticResource AfBooleanToVisibilityConverter}}">
+                                <ui:ToggleSwitch x:Name="StartupToggle" DockPanel.Dock="Right" Margin="12,0,0,0"
+                                    AutomationProperties.Name="{DynamicResource Loc.About.Row.Startup.Title}"
+                                    AutomationProperties.HelpText="{Binding ViewModel.StartupDescription}"
+                                    Style="{StaticResource AfSettingsToggleStyle}"
+                                    IsEnabled="{Binding ViewModel.CanChangeStartup}"
+                                    IsChecked="{Binding ViewModel.LaunchAtStartup, Mode=TwoWay}" />
+                                <ui:Button x:Name="WindowsStartupButton" DockPanel.Dock="Right"
+                                    Content="{DynamicResource Loc.About.Startup.OpenWindows}"
+                                    AutomationProperties.Name="{DynamicResource Loc.About.Startup.OpenWindows}"
+                                    Style="{StaticResource AfSettingsButtonStyle}" Click="WindowsStartup_Click" />
+                            </DockPanel>
+                        </components:SettingsRow>
+
+                        <DockPanel Visibility="{Binding ViewModel.CanRetryStartup, Converter={StaticResource AfBooleanToVisibilityConverter}}">
+                            <ui:Button x:Name="StartupRetry" DockPanel.Dock="Right" Margin="12,0,0,4"
+                                Content="{Binding ViewModel.StartupRetryLabel}"
+                                AutomationProperties.Name="{Binding ViewModel.StartupRetryLabel}"
+                                Style="{StaticResource AfSettingsButtonStyle}" Click="StartupRetry_Click" />
+                            <TextBlock Style="{StaticResource ActionStatusStyle}" Text="{Binding ViewModel.StartupStatusText}" />
+                        </DockPanel>
+                        <TextBlock x:Name="StartupLinkError" Visibility="Collapsed" Style="{StaticResource ActionStatusStyle}"
+                            Text="{DynamicResource Loc.About.Startup.LinkFailed}" />
+
+                        <!--
+                            硬件自适应性能模式：默认自动识别本机显卡/内存/核心与供电状态，也可手动切换档位。
+                            Hardware-adaptive performance mode: auto-detects host GPU, RAM, CPU cores, and power state by default,
+                            with explicit user override support.
+                        -->
+                        <components:SettingsRow
+                            x:Name="PerformanceModeRow"
+                            Icon="{ui:SymbolIcon TopSpeed24}">
+                            <ComboBox
+                                x:Name="PerformanceModeComboBox"
+                                AutomationProperties.Name="{DynamicResource Loc.About.PerformanceMode.Title}"
+                                MinWidth="196"
+                                SelectedValuePath="Tag"
+                                SelectionChanged="PerformanceModeComboBox_SelectionChanged">
+                                <ComboBoxItem x:Name="PerformanceModeAutoItem" Tag="{x:Static services:PerformanceTierPreference.Auto}" />
+                                <ComboBoxItem x:Name="PerformanceModeHighItem" Tag="{x:Static services:PerformanceTierPreference.High}" />
+                                <ComboBoxItem x:Name="PerformanceModeBalancedItem" Tag="{x:Static services:PerformanceTierPreference.Balanced}" />
+                                <ComboBoxItem x:Name="PerformanceModeEfficiencyItem" Tag="{x:Static services:PerformanceTierPreference.Efficiency}" />
+                                <ComboBoxItem x:Name="PerformanceModeMinimalItem" Tag="{x:Static services:PerformanceTierPreference.Minimal}" />
+                            </ComboBox>
+                        </components:SettingsRow>
+
+                        <components:SettingsRow
+                            Icon="{ui:SymbolIcon Desktop24}"
+                            Title="{DynamicResource Loc.About.SoftwareRendering.Title}"
+                            Description="{Binding ViewModel.SoftwareRenderingDescription}">
+                            <ui:ToggleSwitch x:Name="SoftwareRenderingToggle"
+                                AutomationProperties.Name="{DynamicResource Loc.About.SoftwareRendering.Title}"
+                                AutomationProperties.HelpText="{Binding ViewModel.SoftwareRenderingDescription}"
+                                Style="{StaticResource AfSettingsToggleStyle}"
+                                IsEnabled="{Binding ViewModel.SettingsReady}"
+                                IsChecked="{Binding ViewModel.UseSoftwareRendering, Mode=TwoWay}" />
+                        </components:SettingsRow>
+                    </StackPanel>
+                </components:SettingsGroup>
+
+                <components:SettingsGroup
+                    Header="{DynamicResource Loc.Common.Group.SettingsFile}" Icon="{ui:SymbolIcon Bookmark24}">
+                    <StackPanel IsEnabled="{Binding ViewModel.SettingsReady}">
+                        <components:SettingsRow
+                            AutomationProperties.LiveSetting="Polite"
+                            Description="{Binding ViewModel.UserDefaultsStatusText}"
+                            Icon="{ui:SymbolIcon Bookmark24}"
+                            Title="{DynamicResource Loc.About.Row.SaveDefaults.Title}">
+                            <ui:Button
+                                AutomationProperties.Name="{DynamicResource Loc.About.Row.SaveDefaults.Title}"
+                                AutomationProperties.HelpText="{Binding ViewModel.UserDefaultsStatusText}"
+                                IsEnabled="{Binding ViewModel.CanSaveUserDefaults}"
+                                Click="SaveDefaults_Click"
+                                Icon="{ui:SymbolIcon Save24}">
+                                <ui:Button.Style>
+                                    <Style TargetType="{x:Type ui:Button}" BasedOn="{StaticResource AfSettingsButtonStyle}">
+                                        <Setter Property="Content" Value="{DynamicResource Loc.Common.Save}" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding ViewModel.WillReplaceDefaults}" Value="True">
+                                                <Setter Property="Content" Value="{DynamicResource Loc.About.Defaults.Replace}" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </ui:Button.Style>
+                            </ui:Button>
+                        </components:SettingsRow>
+
+                        <components:SettingsRow
+                            AutomationProperties.HelpText="{Binding ViewModel.UserDefaultsStatusText}"
+                            IsEnabled="{Binding ViewModel.SettingsReady}"
+                            Description="{Binding ViewModel.ClearDefaultsDescription}"
+                            Icon="{ui:SymbolIcon Delete24}"
+                            Title="{DynamicResource Loc.About.Row.ClearDefaults.Title}">
+                            <ui:Button
+                                AutomationProperties.Name="{DynamicResource Loc.About.Row.ClearDefaults.Title}"
+                                AutomationProperties.HelpText="{Binding ViewModel.ClearDefaultsDescription}"
+                                Click="ClearDefaults_Click"
+                                Content="{Binding ViewModel.ClearDefaultsLabel}"
+                                Icon="{ui:SymbolIcon Delete24}"
+                                IsEnabled="{Binding ViewModel.CanClearUserDefaults}"
+                                Style="{StaticResource AfSettingsButtonStyle}" />
+                        </components:SettingsRow>
+                        <TextBlock Style="{StaticResource ActionStatusStyle}" Text="{Binding ViewModel.DefaultsStatusText}" />
+
+                        <components:SettingsRow
+                            AutomationProperties.HelpText="{Binding ViewModel.UserDefaultsSourceText}"
+                            Badge="{Binding ViewModel.UserDefaultsSourceText}"
+                            BadgeTone="Accent"
+                            Description="{DynamicResource Loc.About.Row.ResetAll.Description}"
+                            Icon="{ui:SymbolIcon ArrowReset24}"
+                            Title="{DynamicResource Loc.About.Row.ResetAll.Title}">
+                            <ui:Button
+                                AutomationProperties.Name="{DynamicResource Loc.About.Row.ResetAll.Title}"
+                                AutomationProperties.HelpText="{Binding ViewModel.UserDefaultsSourceText}"
+                                IsEnabled="{DynamicResource AfSettingsResetAvailable}"
+                                Click="ResetAllButton_Click"
+                                Content="{DynamicResource Loc.About.Row.ResetAll.Button}"
+                                Icon="{ui:SymbolIcon ArrowReset24}"
+                                Style="{StaticResource AfSettingsButtonStyle}" />
+                        </components:SettingsRow>
+                    </StackPanel>
+                </components:SettingsGroup>
+
+                <components:SettingsGroup
+                    Header="{DynamicResource Loc.Common.Group.Diagnostics}" Icon="{ui:SymbolIcon FolderOpen24}">
+                    <StackPanel>
+                        <components:SettingsRow
+                            Description="{Binding ViewModel.SettingsFolderDescription}"
+                            Icon="{ui:SymbolIcon FolderOpen24}"
+                            Title="{DynamicResource Loc.About.Row.OpenFolder.Title}">
+                            <ui:Button
+                                Click="OpenSettingsFolder_Click"
+                                AutomationProperties.Name="{DynamicResource Loc.About.Row.OpenFolder.Button}"
+                                AutomationProperties.HelpText="{Binding ViewModel.SettingsFolderDescription}"
+                                Content="{DynamicResource Loc.About.Row.OpenFolder.Button}"
+                                Icon="{ui:SymbolIcon FolderOpen24}"
+                                Style="{StaticResource AfSettingsButtonStyle}" />
+                        </components:SettingsRow>
+                        <components:SettingsRow
+                            Title="{DynamicResource Loc.Diagnostics.Title}"
+                            Description="{DynamicResource Loc.Diagnostics.Body}"
+                            Icon="{ui:SymbolIcon Document24}">
+                            <ui:Button x:Name="BuildReportButton" Click="BuildReport_Click"
+                                Style="{StaticResource AfSettingsButtonStyle}"
+                                Content="{DynamicResource Loc.Diagnostics.Build}" />
+                        </components:SettingsRow>
+                        <StackPanel x:Name="ReportPreview" Visibility="Collapsed" Margin="0,6,0,12">
+                            <TextBlock Style="{StaticResource AfSettingsHintTextStyle}"
+                                Text="{DynamicResource Loc.Diagnostics.Scope}" TextWrapping="Wrap" Margin="0,0,0,10"/>
+                            <TextBox x:Name="ReportText" Style="{StaticResource AfSettingsInputStyle}"
+                                AutomationProperties.Name="{DynamicResource Loc.Diagnostics.Title}"
+                                Padding="10" Height="190" FontFamily="Consolas" FontSize="13" IsReadOnly="True"
+                                AcceptsReturn="True" TextWrapping="Wrap" VerticalContentAlignment="Top"
+                                HorizontalContentAlignment="Stretch" VerticalScrollBarVisibility="Auto" />
+                            <WrapPanel Margin="0,10,0,4">
+                                <ui:Button x:Name="CopyReportButton" Click="CopyReport_Click" Style="{StaticResource AfSettingsButtonStyle}"
+                                    Content="{DynamicResource Loc.Diagnostics.Copy}" Margin="0,0,8,4" />
+                                <ui:Button Click="CloseReport_Click" Style="{StaticResource AfSettingsButtonStyle}"
+                                    Content="{DynamicResource Loc.Diagnostics.Close}" Margin="0,0,8,4" />
+                            </WrapPanel>
+                            <TextBlock x:Name="ReportStatus" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"
+                                Style="{StaticResource AfSettingsHintTextStyle}" />
+                        </StackPanel>
+                        <components:SettingsRow
+                            Description="{DynamicResource Loc.About.Row.LogFolder.Description}"
+                            Icon="{ui:SymbolIcon FolderOpen24}"
+                            Title="{DynamicResource Loc.About.Row.LogFolder.Title}">
+                            <ui:Button
+                                Click="OpenLogFolder_Click"
+                                AutomationProperties.Name="{DynamicResource Loc.About.Row.LogFolder.Button}"
+                                Content="{DynamicResource Loc.About.Row.LogFolder.Button}"
+                                Icon="{ui:SymbolIcon FolderOpen24}"
+                                Style="{StaticResource AfSettingsButtonStyle}" />
+                        </components:SettingsRow>
+                        <components:SettingsRow
+                            Icon="{ui:SymbolIcon CursorClick24}"
+                            Title="{DynamicResource Loc.About.Row.ClickCheck.Title}">
+                            <ui:Button
+                                x:Name="CheckPointerButton"
+                                Click="CheckPointer_Click"
+                                AutomationProperties.Name="{DynamicResource Loc.About.Row.ClickCheck.Button}"
+                                AutomationProperties.HelpText="{DynamicResource Loc.About.Row.ClickCheck.Help}"
+                                Content="{DynamicResource Loc.About.Row.ClickCheck.Button}"
+                                Style="{StaticResource AfSettingsButtonStyle}" />
+                        </components:SettingsRow>
+                        <TextBlock x:Name="PointerCheckStatus" Style="{StaticResource ActionStatusStyle}" />
+                        <WrapPanel x:Name="PointerActions" Visibility="Collapsed">
+                            <ui:Button
+                                x:Name="PointerPlacementButton"
+                                Margin="0,0,8,6"
+                                AutomationProperties.Name="{DynamicResource Loc.DisplayModes.Width.ViewPlacement}"
+                                Click="PointerPlacement_Click"
+                                Content="{DynamicResource Loc.DisplayModes.Width.ViewPlacement}"
+                                Style="{StaticResource AfSettingsButtonStyle}" />
+                            <ui:Button
+                                x:Name="PointerPlayerButton"
+                                Margin="0,0,0,6"
+                                AutomationProperties.Name="{DynamicResource Loc.About.Row.ClickCheck.ShowPlayer}"
+                                Click="PointerPlayer_Click"
+                                Content="{DynamicResource Loc.About.Row.ClickCheck.ShowPlayer}"
+                                Style="{StaticResource AfSettingsButtonStyle}" />
+                        </WrapPanel>
+                        <components:SettingsRow
+                            Description="{DynamicResource Loc.About.Row.TrimMemory.Description}"
+                            Icon="{ui:SymbolIcon ArrowMinimize24}"
+                            Title="{DynamicResource Loc.About.Row.TrimMemory.Title}">
+                            <ui:Button
+                                Click="TrimMemory_Click"
+                                Content="{DynamicResource Loc.About.Row.TrimMemory.Button}"
+                                Icon="{ui:SymbolIcon ArrowMinimize24}"
+                                Style="{StaticResource AfSettingsButtonStyle}" />
+                        </components:SettingsRow>
+                    </StackPanel>
+                </components:SettingsGroup>
+            </StackPanel>
+        </ScrollViewer>
+    </Grid>
+</Page>
