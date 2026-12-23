@@ -417,6 +417,11 @@ pub fn catalog(
             ),
             ("DockWidthMode", "", "width mode pixels percent fill auto"),
             ("DockHeightMode", "", "height mode pixels percent fill auto"),
+            (
+                "ShellStyleFreeCapsules",
+                "",
+                "free capsules floating islands melos music drag alt",
+            ),
         ],
     );
     if dock_width_has_value(settings.dock_width_mode) {
