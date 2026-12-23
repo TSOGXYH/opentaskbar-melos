@@ -40,7 +40,7 @@ internal static class OpenTaskbarHostBridge
     internal const uint ExpectedVersion = 1u;
     internal const int MaxSlots = 8;
     internal const int HeaderSize = 32;
-    internal const int SlotSize = 116;
+    internal const int SlotSize = 124;
     internal const int MappingSize = 1024;
 
     internal const uint FlagDarkTheme = 1u << 0;

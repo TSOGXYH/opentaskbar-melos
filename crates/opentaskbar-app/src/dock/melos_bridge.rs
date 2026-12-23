@@ -26,7 +26,7 @@ pub(crate) const BRIDGE_MAGIC: u32 = 0x4F54_4D42; // "OTMB"
 pub(crate) const BRIDGE_VERSION: u32 = 1;
 pub(crate) const MAX_SLOTS: usize = 8;
 pub(crate) const HEADER_SIZE: usize = 32;
-pub(crate) const SLOT_SIZE: usize = 116;
+pub(crate) const SLOT_SIZE: usize = 124;
 pub(crate) const MAPPING_SIZE: usize = 1024;
 
 pub(crate) const FLAG_DARK_THEME: u32 = 1 << 0;
@@ -74,7 +74,6 @@ pub(crate) struct MelosSlotEntry {
     pub(crate) device_name: String,
 }
 
-#[derive(Default)]
 struct BridgeState {
     mapping: usize,
     view: usize,
@@ -86,6 +85,23 @@ struct BridgeState {
     shutting_down: bool,
     child: Option<Child>,
     launch_attempted: bool,
+}
+
+impl Default for BridgeState {
+    fn default() -> Self {
+        Self {
+            mapping: 0,
+            view: 0,
+            generation: 0,
+            slots: Vec::new(),
+            last_flags: 0,
+            last_bytes: [0; MAPPING_SIZE],
+            initialized: false,
+            shutting_down: false,
+            child: None,
+            launch_attempted: false,
+        }
+    }
 }
 
 static BRIDGE: OnceLock<Mutex<BridgeState>> = OnceLock::new();
@@ -428,7 +444,7 @@ mod tests {
     fn encode_snapshot_matches_melos_binary_layout() {
         let mut buf = [0u8; MAPPING_SIZE];
         let entry = MelosSlotEntry {
-            dock_hwnd: 0x102030,
+            dock_hwnd: 0x0010_2030,
             monitor_hmonitor: 0x44,
             dock_outer: (0, 1020, 1920, 1080),
             slot_rect: (120, 1024, 380, 1076),
@@ -460,7 +476,10 @@ mod tests {
         assert_eq!(u32::from_le_bytes(buf[20..24].try_into().unwrap()), 1);
 
         let slot = &buf[HEADER_SIZE..HEADER_SIZE + SLOT_SIZE];
-        assert_eq!(u64::from_le_bytes(slot[0..8].try_into().unwrap()), 0x102030);
+        assert_eq!(
+            u64::from_le_bytes(slot[0..8].try_into().unwrap()),
+            0x0010_2030
+        );
         assert_eq!(i32::from_le_bytes(slot[32..36].try_into().unwrap()), 120);
         assert_eq!(i32::from_le_bytes(slot[40..44].try_into().unwrap()), 380);
         assert_eq!(u32::from_le_bytes(slot[48..52].try_into().unwrap()), 1250);
