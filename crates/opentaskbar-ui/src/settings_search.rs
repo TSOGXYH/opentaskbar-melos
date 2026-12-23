@@ -422,6 +422,16 @@ pub fn catalog(
                 "",
                 "free capsules floating islands melos music drag alt",
             ),
+            (
+                "SplitEachWidgetCapsule",
+                "",
+                "split widget capsule separate",
+            ),
+            ("CapsuleGapLabel", "", "capsule gap spacing"),
+            ("ResetCapsulePositions", "", "reset capsule positions"),
+            ("MelosHostEnable", "", "melos music player host"),
+            ("MelosAutoLaunch", "", "melos auto launch start"),
+            ("MelosCapsuleWidth", "", "melos capsule width music"),
         ],
     );
     if dock_width_has_value(settings.dock_width_mode) {
