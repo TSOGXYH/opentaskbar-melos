@@ -347,8 +347,8 @@ impl DockState {
             if pill_idx == 0 {
                 self.pill.hide();
             }
-            for extra_i in pill_idx.saturating_sub(1)..self.extra_pills.len() {
-                self.extra_pills[extra_i].hide();
+            for extra in self.extra_pills.iter().skip(pill_idx.saturating_sub(1)) {
+                extra.hide();
             }
             if let Some(pill) = &self.pill_tray {
                 pill.hide();
