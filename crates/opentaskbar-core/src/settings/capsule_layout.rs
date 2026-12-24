@@ -272,6 +272,8 @@ impl DockSettings {
         self.dock_shell_style = super::DockShellStyle::FreeCapsules;
         self.enabled_widgets
             .retain(|w| !w.eq_ignore_ascii_case("media"));
+        self.check_updates = false;
+        self.auto_update = false;
         true
     }
 
@@ -605,6 +607,8 @@ mod tests {
         assert_eq!(settings.melos_capsule_width_dips(), 248);
         assert!(settings.split_each_widget_capsule());
         assert!((settings.capsule_gap_dips() - 10.0).abs() < 0.01);
+        assert!(!settings.check_updates);
+        assert!(!settings.auto_update);
         assert!(!settings.ensure_melos_edition_defaults());
 
         settings.set_melos_capsule_width_dips(999);

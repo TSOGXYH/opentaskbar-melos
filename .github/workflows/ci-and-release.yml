@@ -143,16 +143,20 @@ jobs:
           name: melos-publish
           path: staging/melos
 
-      - name: Assemble portable bundle and checksums
+      - name: Assemble bundles, verify single-EXE, and checksums
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
           $root = 'dist/OpenTaskbar-Melos-win-x64'
           $melosOut = Join-Path $root 'Melos'
+          $bundleStage = 'staging/melos-bundle'
           New-Item -ItemType Directory -Force -Path $melosOut | Out-Null
+          New-Item -ItemType Directory -Force -Path $bundleStage | Out-Null
 
           Copy-Item -LiteralPath 'staging/opentaskbar/OpenTaskBar.exe' -Destination (Join-Path $root 'OpenTaskBar.exe')
           Copy-Item -Path 'staging/melos/*' -Destination $melosOut -Recurse -Force
+          Copy-Item -Path 'staging/melos/*' -Destination $bundleStage -Recurse -Force
+          Copy-Item -LiteralPath 'LICENSE' -Destination (Join-Path $bundleStage 'LICENSE-OpenTaskbar-MIT.txt')
 
           @(
             '@echo off'
@@ -161,7 +165,7 @@ jobs:
 
           @(
             '@echo off'
-            'start "" "%~dp0OpenTaskBar.exe" --restore-taskbar'
+            'start "" "%~dp0OpenTaskBar.exe" --restore'
           ) | Set-Content -LiteralPath (Join-Path $root 'Restore-Windows-Taskbar.cmd') -Encoding ascii
 
           Copy-Item -LiteralPath 'LICENSE' -Destination (Join-Path $root 'LICENSE-OpenTaskbar-MIT.txt')
@@ -172,10 +176,87 @@ jobs:
           if (!(Test-Path -LiteralPath (Join-Path $root 'OpenTaskBar.exe'))) { throw 'Missing OpenTaskBar.exe' }
           if (!(Test-Path -LiteralPath (Join-Path $melosOut 'AFMediaBar.exe'))) { throw 'Missing Melos/AFMediaBar.exe' }
 
+          $singleExe = 'dist/OpenTaskbar-Melos-win-x64.exe'
+          pwsh -NoProfile -File scripts/pack-single-exe.ps1 -BaseExe 'staging/opentaskbar/OpenTaskBar.exe' -PayloadDir $bundleStage -OutputExe $singleExe
+          if ($LASTEXITCODE -ne 0) { throw 'Single-EXE packing failed.' }
+
+          # Verify PE header (MZ + PE\0\0 + AMD64 0x8664).
+          $fullSingleExe = (Resolve-Path -LiteralPath $singleExe).Path
+          $fs = [System.IO.File]::OpenRead($fullSingleExe)
+          try {
+            $hdr = New-Object byte[] 64
+            if ($fs.Read($hdr, 0, 64) -ne 64 -or $hdr[0] -ne 0x4D -or $hdr[1] -ne 0x5A) {
+              throw 'Single-EXE missing MZ header.'
+            }
+            $peOffset = [System.BitConverter]::ToUInt32($hdr, 0x3C)
+            $fs.Position = $peOffset
+            $pe = New-Object byte[] 6
+            if ($fs.Read($pe, 0, 6) -ne 6 -or $pe[0] -ne 0x50 -or $pe[1] -ne 0x45 -or $pe[2] -ne 0 -or $pe[3] -ne 0) {
+              throw 'Single-EXE missing PE signature.'
+            }
+            $machine = [System.BitConverter]::ToUInt16($pe, 4)
+            if ($machine -ne 0x8664) {
+              throw ("Single-EXE unexpected PE machine: 0x{0:X4}" -f $machine)
+            }
+          } finally {
+            $fs.Dispose()
+          }
+
+          function Invoke-SmokeProcess([string]$ExePath, [string]$Arguments, [int]$TimeoutMs, [switch]$CloseStdin) {
+            $psi = [System.Diagnostics.ProcessStartInfo]::new($ExePath, $Arguments)
+            $psi.UseShellExecute = $false
+            $psi.CreateNoWindow = $true
+            $psi.RedirectStandardInput = $true
+            $psi.RedirectStandardError = $true
+            $proc = [System.Diagnostics.Process]::Start($psi)
+            $stderrTask = $proc.StandardError.ReadToEndAsync()
+            if ($CloseStdin) { $proc.StandardInput.Close() }
+            if (-not $proc.WaitForExit($TimeoutMs)) {
+              $proc.Kill($true)
+              $proc.WaitForExit()
+              throw "Process '$ExePath $Arguments' timed out after $TimeoutMs ms."
+            }
+            $stderr = $stderrTask.GetAwaiter().GetResult()
+            if ($proc.ExitCode -ne 0) {
+              throw "Process '$ExePath $Arguments' failed (exit $($proc.ExitCode)): $stderr"
+            }
+            return $stderr
+          }
+
+          Write-Host 'Smoke test 1: --extract-icons'
+          [void](Invoke-SmokeProcess -ExePath $fullSingleExe -Arguments '--extract-icons' -TimeoutMs 20000 -CloseStdin)
+
+          $verifyRoot = Join-Path (Get-Location).Path 'staging/verify-extract'
+          if (Test-Path -LiteralPath $verifyRoot) { Remove-Item -LiteralPath $verifyRoot -Recurse -Force }
+          Write-Host 'Smoke test 2: cold --verify-melos-bundle'
+          $coldOut = Invoke-SmokeProcess -ExePath $fullSingleExe -Arguments "--verify-melos-bundle=$verifyRoot" -TimeoutMs 120000
+          Write-Host $coldOut.Trim()
+
+          $extractedDirs = @(Get-ChildItem -LiteralPath $verifyRoot -Directory | Where-Object { -not $_.Name.StartsWith('.staging-') })
+          if ($extractedDirs.Count -ne 1) {
+            throw "Expected exactly 1 extracted Melos runtime directory, found $($extractedDirs.Count)."
+          }
+          $extractedDir = $extractedDirs[0].FullName
+          foreach ($mustExist in @('AFMediaBar.exe', 'Assets/Focus/stage-catalog.js', 'COPYING', 'LICENSE', 'LICENSE-OpenTaskbar-MIT.txt', '.bundle-ready')) {
+            if (!(Test-Path -LiteralPath (Join-Path $extractedDir $mustExist))) {
+              throw "Extracted single-EXE runtime is missing '$mustExist'."
+            }
+          }
+          pwsh -NoProfile -File melos/installer/verify-native-runtime.ps1 -PublishDir $extractedDir
+          if ($LASTEXITCODE -ne 0) { throw 'verify-native-runtime.ps1 failed on extracted single-EXE payload.' }
+
+          Write-Host 'Smoke test 3: warm cache --verify-melos-bundle'
+          $warmOut = Invoke-SmokeProcess -ExePath $fullSingleExe -Arguments "--verify-melos-bundle=$verifyRoot" -TimeoutMs 20000
+          Write-Host $warmOut.Trim()
+
           $zipPath = 'dist/OpenTaskbar-Melos-win-x64-portable.zip'
           Compress-Archive -Path "$root/*" -DestinationPath $zipPath -CompressionLevel Optimal
-          $hash = (Get-FileHash -LiteralPath $zipPath -Algorithm SHA256).Hash.ToLowerInvariant()
-          "$hash  OpenTaskbar-Melos-win-x64-portable.zip" | Set-Content -LiteralPath 'dist/SHA256SUMS.txt' -Encoding ascii
+          $exeHash = (Get-FileHash -LiteralPath $singleExe -Algorithm SHA256).Hash.ToLowerInvariant()
+          $zipHash = (Get-FileHash -LiteralPath $zipPath -Algorithm SHA256).Hash.ToLowerInvariant()
+          @(
+            "$exeHash  OpenTaskbar-Melos-win-x64.exe"
+            "$zipHash  OpenTaskbar-Melos-win-x64-portable.zip"
+          ) | Set-Content -LiteralPath 'dist/SHA256SUMS.txt' -Encoding ascii
           Get-Content -LiteralPath 'dist/SHA256SUMS.txt'
 
       - name: Upload portable bundle artifact
@@ -183,6 +264,7 @@ jobs:
         with:
           name: OpenTaskbar-Melos-win-x64-portable
           path: |
+            dist/OpenTaskbar-Melos-win-x64.exe
             dist/OpenTaskbar-Melos-win-x64-portable.zip
             dist/SHA256SUMS.txt
           if-no-files-found: error
@@ -200,10 +282,11 @@ jobs:
           gh release view $tag *> $null
           if ($LASTEXITCODE -eq 0) { $exists = $true }
           if ($exists) {
-            gh release upload $tag 'dist/OpenTaskbar-Melos-win-x64-portable.zip' 'dist/SHA256SUMS.txt' --clobber
+            gh release upload $tag 'dist/OpenTaskbar-Melos-win-x64.exe' 'dist/OpenTaskbar-Melos-win-x64-portable.zip' 'dist/SHA256SUMS.txt' --clobber
             gh release edit $tag --title "OpenTaskbar-Melos $tag" --notes-file 'RELEASE_NOTES.md'
           } else {
             gh release create $tag `
+              'dist/OpenTaskbar-Melos-win-x64.exe' `
               'dist/OpenTaskbar-Melos-win-x64-portable.zip' `
               'dist/SHA256SUMS.txt' `
               --verify-tag `

@@ -352,25 +352,39 @@ pub(crate) fn begin_shutdown() {
     }
 }
 
-fn discover_melos_executable(settings: &DockSettings) -> Option<PathBuf> {
-    let explicit = settings.melos_executable_path();
+fn discover_melos_executable(explicit: &str, current_exe: Option<&Path>) -> Option<PathBuf> {
     if !explicit.is_empty() {
         let path = PathBuf::from(explicit);
         if path.is_file() {
             return Some(path);
         }
     }
-    if let Ok(exe) = std::env::current_exe()
-        && let Some(dir) = exe.parent()
-    {
-        for rel in [
-            Path::new("Melos").join("AFMediaBar.exe"),
-            Path::new("melos").join("AFMediaBar.exe"),
-            PathBuf::from("AFMediaBar.exe"),
-        ] {
-            let candidate = dir.join(rel);
-            if candidate.is_file() {
-                return Some(candidate);
+    if let Some(exe) = current_exe {
+        if let Some(dir) = exe.parent() {
+            for rel in [
+                Path::new("Melos").join("AFMediaBar.exe"),
+                Path::new("melos").join("AFMediaBar.exe"),
+                PathBuf::from("AFMediaBar.exe"),
+            ] {
+                let candidate = dir.join(rel);
+                if candidate.is_file() {
+                    return Some(candidate);
+                }
+            }
+        }
+        match opentaskbar_core::melos_bundle::ensure_extracted_from_exe(
+            exe,
+            &opentaskbar_core::paths::melos_runtime_root(),
+        ) {
+            Ok(Some(path)) => {
+                opentaskbar_core::log::info(format!("Melos runtime ready at {}", path.display()));
+                return Some(path);
+            }
+            Ok(None) => {}
+            Err(err) => {
+                opentaskbar_core::log::warn(format!(
+                    "Could not extract bundled Melos runtime: {err}"
+                ));
             }
         }
     }
@@ -390,6 +404,8 @@ fn discover_melos_executable(settings: &DockSettings) -> Option<PathBuf> {
 }
 
 /// Ensures bundled Melos (`AFMediaBar.exe`) is running once per session when enabled.
+/// Runs discovery and first-run overlay extraction on a background thread so the dock
+/// renders its first frame immediately.
 pub(crate) fn ensure_melos_running(settings: &DockSettings) {
     if SHUTTING_DOWN.load(Ordering::Acquire)
         || !settings.melos_host_enabled()
@@ -397,35 +413,78 @@ pub(crate) fn ensure_melos_running(settings: &DockSettings) {
     {
         return;
     }
-    let Ok(mut state) = bridge().lock() else {
-        return;
-    };
-    if let Some(child) = state.child.as_mut() {
-        match child.try_wait() {
-            Ok(None) => return,
-            _ => state.child = None,
-        }
-    }
-    if state.launch_attempted {
-        return;
-    }
-    let Some(path) = discover_melos_executable(settings) else {
-        return;
-    };
-    state.launch_attempted = true;
-    let mut cmd = Command::new(&path);
-    if let Some(parent) = path.parent() {
-        cmd.current_dir(parent);
-    }
-    cmd.stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null());
     {
-        use std::os::windows::process::CommandExt as _;
-        cmd.creation_flags(CREATE_NO_WINDOW);
+        let Ok(mut state) = bridge().lock() else {
+            return;
+        };
+        if state.shutting_down {
+            return;
+        }
+        if let Some(child) = state.child.as_mut() {
+            match child.try_wait() {
+                Ok(None) => return,
+                _ => state.child = None,
+            }
+        }
+        if state.launch_attempted {
+            return;
+        }
+        state.launch_attempted = true;
     }
-    if let Ok(child) = cmd.spawn() {
-        state.child = Some(child);
+
+    let explicit = settings.melos_executable_path();
+    let current_exe = std::env::current_exe().ok();
+    let spawned = std::thread::Builder::new()
+        .name("opentaskbar-melos-launch".into())
+        .spawn(move || {
+            let Some(path) = discover_melos_executable(&explicit, current_exe.as_deref()) else {
+                return;
+            };
+            if SHUTTING_DOWN.load(Ordering::Acquire) {
+                return;
+            }
+            let mut cmd = Command::new(&path);
+            cmd.arg("--startup");
+            if let Some(parent) = path.parent() {
+                cmd.current_dir(parent);
+            }
+            cmd.stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null());
+            {
+                use std::os::windows::process::CommandExt as _;
+                cmd.creation_flags(CREATE_NO_WINDOW);
+            }
+            match cmd.spawn() {
+                Ok(child) => {
+                    let deferred_kill = if let Ok(mut state) = bridge().lock() {
+                        if SHUTTING_DOWN.load(Ordering::Acquire) || state.shutting_down {
+                            Some(child)
+                        } else {
+                            state.child = Some(child);
+                            None
+                        }
+                    } else {
+                        Some(child)
+                    };
+                    if let Some(mut unwanted) = deferred_kill {
+                        let _ = unwanted.kill();
+                        let _ = unwanted.wait();
+                    }
+                }
+                Err(err) => {
+                    opentaskbar_core::log::warn(format!(
+                        "Could not launch Melos from {}: {err}",
+                        path.display()
+                    ));
+                }
+            }
+        });
+    if let Err(err) = spawned {
+        if let Ok(mut state) = bridge().lock() {
+            state.launch_attempted = false;
+        }
+        opentaskbar_core::log::warn(format!("Could not start Melos launcher thread: {err}"));
     }
 }
 

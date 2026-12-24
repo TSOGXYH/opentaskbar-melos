@@ -9,9 +9,9 @@
 - **25 语言完整本地化**：新增 10 个自由胶囊与 Melos 设置项并通过全部本地化与源策略校验。
 
 ## 下载与校验
-- `OpenTaskbar-Melos-win-x64-portable.zip`：解压即用，双击 `OpenTaskBar.exe` 启动（自动拉起 `Melos\AFMediaBar.exe`）。
-- `SHA256SUMS.txt`：压缩包 SHA-256 校验值。
-- 快捷脚本：`OpenTaskbar-Settings.cmd`（打开设置）、`Restore-Windows-Taskbar.cmd`（恢复系统原生任务栏）。
+- **`OpenTaskbar-Melos-win-x64.exe`（推荐，单文件打开即用）**：无需解压、无需安装 .NET 运行时，双击直接启动；首次运行会在后台静默将内置 Melos 运行时缓存至 `%LOCALAPPDATA%\OpenTaskbar\melos-runtime\`，后续启动直接复用。支持 `--settings` 打开设置与 `--restore` 恢复系统原生任务栏。
+- `OpenTaskbar-Melos-win-x64-portable.zip`（可选便携目录版）：解压后双击 `OpenTaskBar.exe` 启动，含 `OpenTaskbar-Settings.cmd` 与 `Restore-Windows-Taskbar.cmd`（`--restore`）。
+- `SHA256SUMS.txt`：单文件 EXE 与便携 ZIP 的 SHA-256 校验值。
 
 ## 许可说明
 - OpenTaskbar：MIT License（`LICENSE-OpenTaskbar-MIT.txt`）

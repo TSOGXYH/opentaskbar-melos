@@ -528,6 +528,37 @@ pub fn run() {
             opentaskbar_shell::taskbar::restore_from_journal();
             return;
         }
+        if let Some(target_dir) = args
+            .iter()
+            .find_map(|a| a.strip_prefix("--verify-melos-bundle="))
+        {
+            let code = match std::env::current_exe()
+                .map_err(|e| e.to_string())
+                .and_then(|exe| {
+                    opentaskbar_core::melos_bundle::ensure_extracted_from_exe(
+                        &exe,
+                        std::path::Path::new(target_dir),
+                    )
+                }) {
+                Ok(Some(af_exe)) if af_exe.is_file() => {
+                    eprintln!("MELOS_BUNDLE_OK={}", af_exe.display());
+                    0
+                }
+                Ok(Some(af_exe)) => {
+                    eprintln!("MELOS_BUNDLE_MISSING={}", af_exe.display());
+                    1
+                }
+                Ok(None) => {
+                    eprintln!("MELOS_BUNDLE_NONE");
+                    1
+                }
+                Err(err) => {
+                    eprintln!("MELOS_BUNDLE_ERR={err}");
+                    1
+                }
+            };
+            std::process::exit(code);
+        }
         if let Some(code) = run_net_monitor_mode(&args) {
             std::process::exit(code);
         }

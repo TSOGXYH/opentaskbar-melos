@@ -22,6 +22,7 @@ pub const SECRETS_FOLDER_NAME: &str = "secrets";
 pub const WATCHDOG_FILE_NAME: &str = "OpenTaskbarWatchdog.exe";
 pub const RENDER_MODE_FILE_NAME: &str = "render-mode.json";
 pub const RUST_CACHE_DIR: &str = "rust-cache/icon-cache";
+pub const MELOS_RUNTIME_DIR_NAME: &str = "melos-runtime";
 
 fn from_base(base: &Path) -> PathBuf {
     base.join(APP_DATA_FOLDER_NAME)
@@ -72,6 +73,10 @@ pub fn render_mode_path() -> PathBuf {
 
 pub fn rust_cache_dir() -> PathBuf {
     shared_app_data_dir().join(RUST_CACHE_DIR)
+}
+
+pub fn melos_runtime_root() -> PathBuf {
+    shared_app_data_dir().join(MELOS_RUNTIME_DIR_NAME)
 }
 
 /// Journal files (`taskbar-state.txt`, `flyout-positions.txt`, ...) live in the

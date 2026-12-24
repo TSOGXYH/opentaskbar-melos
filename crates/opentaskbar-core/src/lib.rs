@@ -21,6 +21,7 @@ pub mod json;
 pub mod l10n_format;
 pub mod local_widget_data;
 pub mod log;
+pub mod melos_bundle;
 pub mod paths;
 pub mod placement;
 pub mod settings;

@@ -11,17 +11,21 @@
 
 ## 快速下载与使用（Windows 10/11 x64）
 
-1. 前往本仓库 [Releases 页面](https://github.com/TSOGXYH/opentaskbar-melos/releases) 下载最新版：
-   - `OpenTaskbar-Melos-win-x64-portable.zip`
+### 方式一：单文件独立版（强烈推荐，下载打开即用）
+1. 前往本仓库 [Releases 页面](https://github.com/TSOGXYH/opentaskbar-melos/releases) 下载：
+   - **`OpenTaskbar-Melos-win-x64.exe`**（内置完整 Melos 音乐播放器与运行时）
    - `SHA256SUMS.txt`（可选校验完整性）
-2. 解压到任意不含受限权限的目录（如 `D:\Apps\OpenTaskbar-Melos`）。
-3. 双击运行目录内的 `OpenTaskBar.exe`：
+2. 将单个 `.exe` 放到任意位置，**双击直接运行**：
+   - 无需解压、无需安装 .NET 运行时；
    - 默认自动启用 **自由独立胶囊（FreeCapsules）** 布局；
-   - 默认自动拉起同目录 `Melos\AFMediaBar.exe` 并通过共享内存 `Local\OpenTaskbar.MelosBridge.v1` 对齐到任务栏音乐胶囊槽位；
-   - 退出 OpenTaskbar 时会自动向 Melos 发送退出信号并优雅清理。
-4. 辅助快捷脚本：
-   - `OpenTaskbar-Settings.cmd`：打开设置界面（可切换外壳风格、独立拆分、胶囊间距、重置位置、Melos 宽度/开关、灵动岛开关）。
-   - `Restore-Windows-Taskbar.cmd`：一键恢复系统原生 Windows 任务栏。
+   - 首次运行会在后台静默将内置 Melos 运行时释放并缓存至 `%LOCALAPPDATA%\OpenTaskbar\melos-runtime\`（任务栏界面秒出无卡顿），之后每次启动直接复用缓存；
+   - 右键任务栏或托盘图标即可打开设置或退出（退出会自动关闭托管的 Melos 并恢复原 Windows 任务栏）；
+   - 也支持命令行参数：`OpenTaskbar-Melos-win-x64.exe --settings`（打开设置）与 `OpenTaskbar-Melos-win-x64.exe --restore`（恢复系统原生任务栏）。
+
+### 方式二：便携目录版（可选备选）
+- 下载 `OpenTaskbar-Melos-win-x64-portable.zip` 解压到任意目录后运行 `OpenTaskBar.exe`，内置辅助脚本：
+  - `OpenTaskbar-Settings.cmd`：打开设置界面（`--settings`）。
+  - `Restore-Windows-Taskbar.cmd`：一键恢复系统原生 Windows 任务栏（`--restore`）。
 
 ---
 
