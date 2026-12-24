@@ -129,7 +129,7 @@ public static class MelosSingleExePacker
             throw new InvalidOperationException("Invalid payload entry count: " + entries.Count);
         }
 
-        string? outParent = Path.GetDirectoryName(Path.GetFullPath(outputExePath));
+        string outParent = Path.GetDirectoryName(Path.GetFullPath(outputExePath));
         if (!string.IsNullOrEmpty(outParent))
         {
             Directory.CreateDirectory(outParent);
