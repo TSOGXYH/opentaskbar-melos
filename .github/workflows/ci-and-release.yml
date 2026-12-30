@@ -27,7 +27,7 @@ jobs:
     timeout-minutes: 60
     steps:
       - name: Check out repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Install Rust toolchain
         shell: bash
@@ -65,7 +65,7 @@ jobs:
         run: cargo build --locked --release --bin OpenTaskBar
 
       - name: Upload OpenTaskbar executable
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: opentaskbar-bin
           path: artifacts/cargo/release/OpenTaskBar.exe
@@ -81,10 +81,10 @@ jobs:
         working-directory: melos
     steps:
       - name: Check out repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Setup .NET 10 SDK
-        uses: actions/setup-dotnet@v4
+        uses: actions/setup-dotnet@v6
         with:
           dotnet-version: 10.0.x
 
@@ -115,7 +115,7 @@ jobs:
         run: pwsh -NoProfile -File .\installer\verify-native-runtime.ps1 -PublishDir .\artifacts\publish
 
       - name: Upload Melos publish directory
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: melos-publish
           path: melos/artifacts/publish
@@ -129,16 +129,16 @@ jobs:
     timeout-minutes: 20
     steps:
       - name: Check out repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Download OpenTaskbar binary
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: opentaskbar-bin
           path: staging/opentaskbar
 
       - name: Download Melos publish payload
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: melos-publish
           path: staging/melos
@@ -260,7 +260,7 @@ jobs:
           Get-Content -LiteralPath 'dist/SHA256SUMS.txt'
 
       - name: Upload portable bundle artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: OpenTaskbar-Melos-win-x64-portable
           path: |
